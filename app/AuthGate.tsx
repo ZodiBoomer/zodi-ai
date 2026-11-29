@@ -1,11 +1,22 @@
 "use client";
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+
+declare global {
+  interface Window {
+    ZodiNative?: {
+      signInWithGoogle?: (requestId: string) => void;
+      signOutGoogle?: () => void;
+    };
+    __zodixGoogleSignInResult?: (requestId: string, idToken: string | null, error: string | null) => void;
+  }
+}
 import {
   GoogleAuthProvider,
   browserLocalPersistence,
   onAuthStateChanged,
   setPersistence,
+  signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
   type User
@@ -32,9 +43,35 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     setError("");
     try {
       await setPersistence(auth, browserLocalPersistence);
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      await signInWithPopup(auth, provider);
+      if (window.ZodiNative?.signInWithGoogle) {
+        const requestId = `zodix-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const idToken = await new Promise<string>((resolve, reject) => {
+          const previousHandler = window.__zodixGoogleSignInResult;
+          const timeout = window.setTimeout(() => {
+            window.__zodixGoogleSignInResult = previousHandler;
+            reject(new Error("La connexion Google prend trop de temps. Réessaie."));
+          }, 120000);
+          window.__zodixGoogleSignInResult = (receivedId, token, nativeError) => {
+            if (receivedId !== requestId) return;
+            window.clearTimeout(timeout);
+            window.__zodixGoogleSignInResult = previousHandler;
+            if (nativeError || !token) reject(new Error(nativeError || "La connexion Google a échoué."));
+            else resolve(token);
+          };
+          try {
+            window.ZodiNative?.signInWithGoogle?.(requestId);
+          } catch {
+            window.clearTimeout(timeout);
+            window.__zodixGoogleSignInResult = previousHandler;
+            reject(new Error("Impossible de démarrer la connexion Google native."));
+          }
+        });
+        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+      } else {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        await signInWithPopup(auth, provider);
+      }
     } catch (reason) {
       const code = typeof reason === "object" && reason && "code" in reason ? String(reason.code) : "";
       if (code === "auth/popup-blocked") {
@@ -48,6 +85,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         setError("Ce domaine n'est pas autorisé dans Firebase Authentication. Ajoute le domaine de ZODIX dans les domaines autorisés.");
       } else if (code === "auth/popup-closed-by-user") {
         setError("La fenêtre de connexion a été fermée avant la fin.");
+      } else if (reason instanceof Error && reason.message) {
+        setError(reason.message);
       } else {
         setError("La connexion Google a échoué. Vérifie que le fournisseur Google est activé dans Firebase.");
       }
