@@ -3,6 +3,8 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import type { ReactNode } from "react";
+import { onAuthStateChanged, signInWithPopup, signOut, GoogleAuthProvider, type User } from "firebase/auth";
+import { firebaseAuth } from "./firebase";
 
 type ImageAttachment = { dataUrl: string; mimeType: "image/jpeg" | "image/png" | "image/webp"; name: string };
 type AttachmentKind = "image" | "video" | "audio" | "document" | "file";
@@ -162,12 +164,19 @@ export default function Home() {
   const [revealedDeleteId, setRevealedDeleteId] = useState<string | null>(null);
   const conversationTouchRef = useRef<{ id: string; x: number; y: number } | null>(null);
   const [updateStatus, setUpdateStatus] = useState("Vérifier les mises à jour");
+  const [accountUser, setAccountUser] = useState<User | null>(null);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountNotice, setAccountNotice] = useState("");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const checkingUpdateRef = useRef(false);
   const promptedUpdateBuildRef = useRef<string | null>(null);
   const touchStartRef = useRef<{ x: number; y: number; target: EventTarget | null } | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   useEffect(() => () => { if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current); }, []);
+  useEffect(() => onAuthStateChanged(firebaseAuth, (user) => {
+    setAccountUser(user);
+    setAccountBusy(false);
+  }), []);
   const active = conversations.find((item) => item.id === activeId);
   const messages = active?.messages ?? [];
   const latestAssistantIndex = messages.reduce((latest, message, index) => message.role === "assistant" ? index : latest, -1);
@@ -216,6 +225,31 @@ export default function Home() {
     };
   }, []);
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages.length, busy]);
+
+  async function handleGoogleAccount() {
+    setAccountNotice("");
+    setAccountBusy(true);
+    try {
+      if (accountUser) {
+        await signOut(firebaseAuth);
+        setAccountNotice("Déconnexion du compte ZODIX effectuée.");
+      } else {
+        await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
+        setAccountNotice("Connexion au compte ZODIX réussie.");
+      }
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+      const messages: Record<string, string> = {
+        "auth/unauthorized-domain": "Ce domaine doit être autorisé dans Firebase Authentication.",
+        "auth/popup-blocked": "La fenêtre Google a été bloquée par le navigateur. Autorise les fenêtres pop-up puis réessaie.",
+        "auth/popup-closed-by-user": "La fenêtre de connexion Google a été fermée avant la fin.",
+        "auth/operation-not-allowed": "La connexion Google n'est pas activée dans Firebase Authentication."
+      };
+      setAccountNotice(messages[code] || "Connexion au compte ZODIX impossible. Réessaie.");
+    } finally {
+      setAccountBusy(false);
+    }
+  }
 
   const checkForUpdates = useCallback(async (reload = false) => {
     if (checkingUpdateRef.current) return;
@@ -809,8 +843,9 @@ ${data.text}`);
           <div className="topbar-left">
             <button className="icon-button" type="button" onClick={() => setSidebarOpen((open) => !open)} aria-label="Ouvrir ou fermer le menu" title="Menu"><Icon name="menu" /></button><span className="topbar-brand">ZODIX</span>
           </div>
-          <div className="topbar-right"><span className={`connection-label ${statusTone}`} title={status}><i />{ready ? "En ligne" : "Connexion…"}</span><button className="icon-button" type="button" onClick={renameActiveChat} disabled={!active || busy} title="Renommer la conversation" aria-label="Renommer la conversation"><Icon name="edit" /></button><button className="update-button" type="button" onClick={() => void checkForUpdates(true)} disabled={checkingUpdate} title={updateStatus} aria-label="Mettre à jour ZODIX"><Icon name="refresh" size={16} /><span>{checkingUpdate ? "Vérification…" : "Mettre à jour"}</span></button></div>
+          <div className="topbar-right"><button className="account-button" type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy} title={accountUser ? "Se déconnecter du compte ZODIX" : "Se connecter à ZODIX avec Google"}><span className="google-mark">G</span><span>{accountBusy ? "Connexion…" : accountUser ? (accountUser.displayName || accountUser.email || "Mon compte") : "Se connecter"}</span></button><span className={`connection-label ${statusTone}`} title={status}><i />{ready ? "En ligne" : "Connexion…"}</span><button className="icon-button" type="button" onClick={renameActiveChat} disabled={!active || busy} title="Renommer la conversation" aria-label="Renommer la conversation"><Icon name="edit" /></button><button className="update-button" type="button" onClick={() => void checkForUpdates(true)} disabled={checkingUpdate} title={updateStatus} aria-label="Mettre à jour ZODIX"><Icon name="refresh" size={16} /><span>{checkingUpdate ? "Vérification…" : "Mettre à jour"}</span></button></div>
         </header>
+        {accountNotice && <div className="account-notice" role="status">{accountNotice}</div>}
         <div className="conversation-viewport">
           <div className={`messages-container ${messages.length <= 1 ? "welcome-state" : ""}`}>
             {messages.length <= 1 ? <div className="welcome-panel">
