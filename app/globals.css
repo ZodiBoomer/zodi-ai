@@ -998,3 +998,14 @@ html,body,.chatgpt-shell{overscroll-behavior-x:none}
 .composer-image-preview>img{display:block;width:100%;max-height:220px;min-height:90px;object-fit:contain;border-radius:8px;background:#111}
 .composer-image-preview>small{font-size:10px;color:#aaa;overflow-wrap:anywhere}
 @media(max-width:720px){.composer-image-preview{width:min(230px,calc(100vw - 90px))}.composer-image-preview>img{max-height:190px}}
+
+
+/* ZODIX account sign-in — Firebase Authentication only; separate from AI provider credentials. */
+.account-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;max-width:230px;padding:0 12px;border:1px solid #454545;border-radius:10px;background:#242424;color:#f3f4f6;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer}
+.account-button:hover:not(:disabled){background:#303030;border-color:#666}
+.account-button:disabled{opacity:.65;cursor:wait}
+.account-button>span:last-child{overflow:hidden;text-overflow:ellipsis}
+.google-mark{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#fff;color:#4285f4;font-size:14px;font-weight:800;font-family:Arial,sans-serif}
+.account-notice{flex:none;margin:0 auto 8px;padding:8px 14px;max-width:min(90%,620px);border:1px solid #454545;border-radius:9px;background:#252525;color:#ddd;font-size:12px;text-align:center}
+@media(max-width:720px){.account-button{min-height:36px;max-width:138px;padding:0 8px;gap:6px;font-size:11px}.google-mark{width:18px;height:18px;font-size:12px}}
+@media(max-width:380px){.account-button{max-width:104px;padding:0 6px;gap:4px;font-size:10px}}
