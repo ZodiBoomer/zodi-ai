@@ -274,7 +274,54 @@ export default function Home() {
         await signInWithCredential(firebaseAuth, GoogleAuthProvider.credential(idToken));
         setAccountNotice("Connexion au compte ZODIX réussie.");
       } else {
-        await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
+        // Browser-only flow: use Google Identity Services to obtain an ID token,
+        // then exchange it for a Firebase credential. This avoids the Firebase
+        // popup helper window being detached by desktop WebViews.
+        const GOOGLE_WEB_CLIENT_ID = "33437438126-3jok7md52c3i7kqfrbfuv6uphiijfvda.apps.googleusercontent.com";
+        type GoogleCredentialResponse = { credential?: string };
+        type GoogleIdentityApi = {
+          accounts: {
+            id: {
+              initialize: (options: { client_id: string; callback: (response: GoogleCredentialResponse) => void; ux_mode?: "popup" | "redirect"; cancel_on_tap_outside?: boolean }) => void;
+              prompt: () => void;
+            };
+          };
+        };
+        const googleWindow = window as Window & { google?: GoogleIdentityApi };
+        if (!googleWindow.google?.accounts?.id) {
+          await new Promise<void>((resolve, reject) => {
+            const existing = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
+            if (existing) {
+              existing.addEventListener("load", () => resolve(), { once: true });
+              existing.addEventListener("error", () => reject(new Error("Impossible de charger le service de connexion Google.")), { once: true });
+              if (googleWindow.google?.accounts?.id) resolve();
+              return;
+            }
+            const script = document.createElement("script");
+            script.src = "https://accounts.google.com/gsi/client";
+            script.async = true;
+            script.defer = true;
+            script.onload = () => resolve();
+            script.onerror = () => reject(new Error("Impossible de charger le service de connexion Google."));
+            document.head.appendChild(script);
+          });
+        }
+        if (!googleWindow.google?.accounts?.id) throw new Error("Le service de connexion Google n'est pas disponible.");
+        const idToken = await new Promise<string>((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(new Error("La connexion Google a expiré. Réessaie.")), 120000);
+          googleWindow.google!.accounts.id.initialize({
+            client_id: GOOGLE_WEB_CLIENT_ID,
+            ux_mode: "popup",
+            cancel_on_tap_outside: true,
+            callback: (response) => {
+              window.clearTimeout(timeout);
+              if (response.credential) resolve(response.credential);
+              else reject(new Error("Google n'a pas renvoyé de jeton d'identification."));
+            }
+          });
+          googleWindow.google!.accounts.id.prompt();
+        });
+        await signInWithCredential(firebaseAuth, GoogleAuthProvider.credential(idToken));
         setAccountNotice("Connexion au compte ZODIX réussie.");
       }
     } catch (error) {
