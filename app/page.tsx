@@ -165,6 +165,8 @@ export default function Home() {
   const conversationTouchRef = useRef<{ id: string; x: number; y: number } | null>(null);
   const [updateStatus, setUpdateStatus] = useState("Vérifier les mises à jour");
   const [accountUser, setAccountUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountNotice, setAccountNotice] = useState("");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -176,6 +178,7 @@ export default function Home() {
   useEffect(() => onAuthStateChanged(firebaseAuth, (user) => {
     setAccountUser(user);
     setAccountBusy(false);
+    setAuthReady(true);
   }), []);
   const active = conversations.find((item) => item.id === activeId);
   const messages = active?.messages ?? [];
@@ -232,6 +235,7 @@ export default function Home() {
     try {
       if (accountUser) {
         await signOut(firebaseAuth);
+        setAccountMenuOpen(false);
         setAccountNotice("Déconnexion du compte ZODIX effectuée.");
       } else {
         await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
@@ -803,6 +807,14 @@ ${data.text}`);
     }
   }
 
+  if (!authReady) {
+    return <main className="zodix-auth-screen"><div className="zodix-auth-card"><div className="zodix-auth-logo">Z</div><h1>ZODIX</h1><p>Prépare ton espace personnel…</p><div className="zodix-auth-spinner" /></div></main>;
+  }
+
+  if (!accountUser) {
+    return <main className="zodix-auth-screen"><div className="zodix-auth-card"><div className="zodix-auth-logo">Z</div><h1>Bienvenue sur ZODIX</h1><p>Connecte-toi avec ton compte Google pour accéder à ton espace ZODIX.</p><button className="zodix-google-login" type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy}><span className="google-mark">G</span>{accountBusy ? "Connexion en cours…" : "Continuer avec Google"}</button>{accountNotice && <p className="zodix-auth-error" role="alert">{accountNotice}</p>}<small>Ton compte Google sert uniquement à te connecter à ZODIX. OpenRouter reste indépendant.</small></div></main>;
+  }
+
   return (
     <main
       className={`chatgpt-shell ${sidebarOpen ? "" : "sidebar-collapsed"}`}
@@ -843,7 +855,7 @@ ${data.text}`);
           <div className="topbar-left">
             <button className="icon-button" type="button" onClick={() => setSidebarOpen((open) => !open)} aria-label="Ouvrir ou fermer le menu" title="Menu"><Icon name="menu" /></button><span className="topbar-brand">ZODIX</span>
           </div>
-          <div className="topbar-right"><button className="account-button" type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy} title={accountUser ? "Se déconnecter du compte ZODIX" : "Se connecter à ZODIX avec Google"}><span className="google-mark">G</span><span>{accountBusy ? "Connexion…" : accountUser ? (accountUser.displayName || accountUser.email || "Mon compte") : "Se connecter"}</span></button><span className={`connection-label ${statusTone}`} title={status}><i />{ready ? "En ligne" : "Connexion…"}</span><button className="icon-button" type="button" onClick={renameActiveChat} disabled={!active || busy} title="Renommer la conversation" aria-label="Renommer la conversation"><Icon name="edit" /></button><button className="update-button" type="button" onClick={() => void checkForUpdates(true)} disabled={checkingUpdate} title={updateStatus} aria-label="Mettre à jour ZODIX"><Icon name="refresh" size={16} /><span>{checkingUpdate ? "Vérification…" : "Mettre à jour"}</span></button></div>
+          <div className="topbar-right"><button className="account-button" type="button" onClick={() => setAccountMenuOpen((open) => !open)} disabled={accountBusy} aria-expanded={accountMenuOpen} title="Ouvrir les options du compte ZODIX"><span className="google-mark">G</span><span>{accountUser.displayName || accountUser.email || "Mon compte"}</span></button>{accountMenuOpen && <div className="zodix-account-popover"><strong>{accountUser.displayName || "Compte ZODIX"}</strong><span>{accountUser.email}</span><button type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy}>Se déconnecter</button></div>}<span className={`connection-label ${statusTone}`} title={status}><i />{ready ? "En ligne" : "Connexion…"}</span><button className="icon-button" type="button" onClick={renameActiveChat} disabled={!active || busy} title="Renommer la conversation" aria-label="Renommer la conversation"><Icon name="edit" /></button><button className="update-button" type="button" onClick={() => void checkForUpdates(true)} disabled={checkingUpdate} title={updateStatus} aria-label="Mettre à jour ZODIX"><Icon name="refresh" size={16} /><span>{checkingUpdate ? "Vérification…" : "Mettre à jour"}</span></button></div>
         </header>
         {accountNotice && <div className="account-notice" role="status">{accountNotice}</div>}
         <div className="conversation-viewport">
