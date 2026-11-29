@@ -815,7 +815,7 @@ ${data.text}`);
           <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 8 }} title={auth.currentUser?.email ?? "Compte ZODIX"}>
             Connecté : {auth.currentUser?.displayName || auth.currentUser?.email || "Compte Google"}
           </div>
-          <button type="button" onClick={() => void signOut(auth)} style={{ border: "1px solid rgba(255,255,255,.18)", borderRadius: 8, padding: "7px 10px", color: "inherit", background: "transparent", cursor: "pointer", width: "100%", textAlign: "left" }}>
+          <button type="button" onClick={() => { window.ZodiNative?.signOutGoogle?.(); void signOut(auth); }} style={{ border: "1px solid rgba(255,255,255,.18)", borderRadius: 8, padding: "7px 10px", color: "inherit", background: "transparent", cursor: "pointer", width: "100%", textAlign: "left" }}>
             Se déconnecter
           </button>
         </div>
