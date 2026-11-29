@@ -162,6 +162,7 @@ public sealed class MainWindow : Window
             (() => {
               if (window.__zodiNativeBridgeInstalled) return;
               window.__zodiNativeBridgeInstalled = true;
+              window.ZodiNative = window.ZodiNative || { signInWithGoogle: requestId => window.invokeCSharpAction(JSON.stringify({ type: "googleSignIn", requestId })) };
               const send = payload => window.invokeCSharpAction(JSON.stringify(payload));
               if (!navigator.share) {
                 Object.defineProperty(navigator, "share", {
@@ -191,6 +192,21 @@ public sealed class MainWindow : Window
             using var message = JsonDocument.Parse(e.Body);
             var root = message.RootElement;
             var type = root.TryGetProperty("type", out var typeValue) ? typeValue.GetString() : null;
+            if (type == "googleSignIn")
+            {
+                var requestId = root.TryGetProperty("requestId", out var requestIdValue) ? requestIdValue.GetString() : null;
+                if (string.IsNullOrWhiteSpace(requestId)) return;
+                try
+                {
+                    var token = await GoogleDesktopOAuth.SignInAsync();
+                    await webView.InvokeScript($"window.__zodixGoogleSignInResult({JsonSerializer.Serialize(requestId)}, {JsonSerializer.Serialize(token)}, null);");
+                }
+                catch (Exception ex)
+                {
+                    await webView.InvokeScript($"window.__zodixGoogleSignInResult({JsonSerializer.Serialize(requestId)}, null, {JsonSerializer.Serialize(ex.Message)});");
+                }
+                return;
+            }
             if (type == "checkUpdates")
             {
                 await CheckForUpdatesOnStartupAsync(manual: true);

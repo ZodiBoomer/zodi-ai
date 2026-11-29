@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
             core.NavigationStarting += Core_NavigationStarting;
             core.NewWindowRequested += Core_NewWindowRequested;
             core.WebMessageReceived += Core_WebMessageReceived;
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.ZodiNative = window.ZodiNative || { signInWithGoogle: (requestId) => window.chrome.webview.postMessage({ type: 'googleSignIn', requestId }) }; ");
             AppWebView.NavigationCompleted += AppWebView_NavigationCompleted;
             AppWebView.Source = new Uri(AppUrl);
             _ = CheckForUpdatesOnStartupAsync();
@@ -59,13 +60,31 @@ public sealed partial class MainWindow : Window
         _ = OpenExternalAsync(uri);
     }
 
-    private void Core_WebMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private async void Core_WebMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         try
         {
             using var message = JsonDocument.Parse(e.WebMessageAsJson);
-            if (message.RootElement.TryGetProperty("type", out var type) && type.GetString() == "checkUpdates")
+            if (!message.RootElement.TryGetProperty("type", out var type)) return;
+            if (type.GetString() == "checkUpdates")
+            {
                 _ = CheckForUpdatesOnStartupAsync(manual: true);
+                return;
+            }
+            if (type.GetString() == "googleSignIn")
+            {
+                var requestId = message.RootElement.TryGetProperty("requestId", out var id) ? id.GetString() : null;
+                if (string.IsNullOrWhiteSpace(requestId)) return;
+                try
+                {
+                    var token = await GoogleDesktopOAuth.SignInAsync();
+                    await AppWebView.CoreWebView2.ExecuteScriptAsync($"window.__zodixGoogleSignInResult({JsonSerializer.Serialize(requestId)}, {JsonSerializer.Serialize(token)}, null);");
+                }
+                catch (Exception ex)
+                {
+                    await AppWebView.CoreWebView2.ExecuteScriptAsync($"window.__zodixGoogleSignInResult({JsonSerializer.Serialize(requestId)}, null, {JsonSerializer.Serialize(ex.Message)});");
+                }
+            }
         }
         catch { }
     }
