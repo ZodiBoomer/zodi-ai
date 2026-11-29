@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import type { ReactNode } from "react";
-import { onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, GoogleAuthProvider, type User } from "firebase/auth";
+import { onAuthStateChanged, signInWithCredential, signOut, GoogleAuthProvider, type User } from "firebase/auth";
 import { firebaseAuth } from "./firebase";
 
 type ImageAttachment = { dataUrl: string; mimeType: "image/jpeg" | "image/png" | "image/webp"; name: string };
@@ -13,6 +13,30 @@ type PendingAttachment = Omit<MessageAttachment, "pathname"> & { pathname?: stri
 type Message = { role: "user" | "assistant"; content: string; images?: ImageAttachment[]; attachments?: MessageAttachment[] };
 type Conversation = { id: string; title: string; messages: Message[]; updatedAt: number };
 type Health = { ok?: boolean; aiConfigured?: boolean; provider?: string; providers?: string[]; model?: string; modelFallbacks?: string[] };
+type GoogleCredentialResponse = { credential?: string };
+type GoogleIdentityApi = {
+  accounts: {
+    id: {
+      initialize: (options: {
+        client_id: string;
+        callback: (response: GoogleCredentialResponse) => void;
+        auto_select?: boolean;
+        cancel_on_tap_outside?: boolean;
+      }) => void;
+      renderButton: (parent: HTMLElement, options: {
+        type?: "standard" | "icon";
+        theme?: "outline" | "filled_blue" | "filled_black";
+        size?: "large" | "medium" | "small";
+        text?: "signin_with" | "signup_with" | "continue_with" | "signin";
+        shape?: "rectangular" | "pill" | "circle" | "square";
+        width?: number;
+        logo_alignment?: "left" | "center";
+        locale?: string;
+      }) => void;
+    };
+  };
+};
+type ZodiNativeBridge = { signInWithGoogle?: (requestId: string) => void; signOutGoogle?: () => void };
 const BUILD_ID = process.env.NEXT_PUBLIC_ZODI_BUILD_ID ?? "local";
 const welcome = (): Message[] => [{ role: "assistant", content: "Salut ! Je suis ZODIX. Comment puis-je t'aider aujourd'hui ?" }];
 const createConversation = (): Conversation => ({ id: crypto.randomUUID(), title: "Nouvelle discussion", messages: welcome(), updatedAt: Date.now() });
@@ -169,6 +193,8 @@ export default function Home() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountNotice, setAccountNotice] = useState("");
+  const [nativeAuthAvailable, setNativeAuthAvailable] = useState<boolean | null>(null);
+  const googleButtonContainerRef = useRef<HTMLDivElement>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const checkingUpdateRef = useRef(false);
   const promptedUpdateBuildRef = useRef<string | null>(null);
@@ -180,6 +206,93 @@ export default function Home() {
     setAccountBusy(false);
     setAuthReady(true);
   }), []);
+
+  useEffect(() => {
+    const nativeWindow = window as Window & { ZodiNative?: ZodiNativeBridge };
+    setNativeAuthAvailable(Boolean(nativeWindow.ZodiNative?.signInWithGoogle));
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || accountUser || nativeAuthAvailable !== false) return;
+    let cancelled = false;
+
+    const loadGoogleIdentityServices = () => new Promise<void>((resolve, reject) => {
+      const googleWindow = window as Window & { google?: GoogleIdentityApi };
+      if (googleWindow.google?.accounts?.id) {
+        resolve();
+        return;
+      }
+
+      const existing = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
+      const script = existing ?? document.createElement("script");
+      const onLoad = () => {
+        if ((window as Window & { google?: GoogleIdentityApi }).google?.accounts?.id) resolve();
+        else reject(new Error("Le service de connexion Google n'a pas pu être initialisé."));
+      };
+      const onError = () => reject(new Error("Impossible de charger le service de connexion Google."));
+
+      script.addEventListener("load", onLoad, { once: true });
+      script.addEventListener("error", onError, { once: true });
+      if (!existing) {
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        document.head.appendChild(script);
+      }
+    });
+
+    void loadGoogleIdentityServices().then(() => {
+      if (cancelled) return;
+      const googleWindow = window as Window & { google?: GoogleIdentityApi };
+      const google = googleWindow.google?.accounts?.id;
+      const buttonContainer = googleButtonContainerRef.current;
+      if (!google || !buttonContainer) return;
+
+      google.initialize({
+        client_id: "33437438126-3jok7md52c3i7kqfrbfuv6uphiijfvda.apps.googleusercontent.com",
+        auto_select: false,
+        cancel_on_tap_outside: true,
+        callback: (response) => {
+          if (!response.credential) {
+            setAccountNotice("Google n'a pas renvoyé de jeton d'identification. Réessaie.");
+            return;
+          }
+          setAccountBusy(true);
+          setAccountNotice("");
+          void signInWithCredential(firebaseAuth, GoogleAuthProvider.credential(response.credential))
+            .then(() => setAccountNotice("Connexion au compte ZODIX réussie."))
+            .catch((error: unknown) => {
+              const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+              const messages: Record<string, string> = {
+                "auth/unauthorized-domain": "Ce domaine doit être autorisé dans Firebase Authentication.",
+                "auth/operation-not-allowed": "La connexion Google n'est pas activée dans Firebase Authentication.",
+                "auth/account-exists-with-different-credential": "Un compte existe déjà avec une autre méthode de connexion."
+              };
+              setAccountNotice(error instanceof Error && error.message ? error.message : messages[code] || "Connexion au compte ZODIX impossible. Réessaie.");
+            })
+            .finally(() => setAccountBusy(false));
+        }
+      });
+
+      google.renderButton(buttonContainer, {
+        type: "standard",
+        theme: "outline",
+        size: "large",
+        text: "continue_with",
+        shape: "rectangular",
+        width: Math.min(320, Math.max(220, Math.floor(buttonContainer.getBoundingClientRect().width))),
+        logo_alignment: "left",
+        locale: "fr"
+      });
+    }).catch((error: unknown) => {
+      if (!cancelled) setAccountNotice(error instanceof Error ? error.message : "Connexion Google indisponible.");
+    });
+
+    return () => {
+      cancelled = true;
+      if (googleButtonContainerRef.current) googleButtonContainerRef.current.innerHTML = "";
+    };
+  }, [authReady, accountUser, nativeAuthAvailable]);
   const active = conversations.find((item) => item.id === activeId);
   const messages = active?.messages ?? [];
   const latestAssistantIndex = messages.reduce((latest, message, index) => message.role === "assistant" ? index : latest, -1);
@@ -234,10 +347,7 @@ export default function Home() {
     setAccountBusy(true);
     try {
       const native = window as Window & {
-        ZodiNative?: {
-          signInWithGoogle?: (requestId: string) => void;
-          signOutGoogle?: () => void;
-        };
+        ZodiNative?: ZodiNativeBridge;
         __zodixGoogleSignInResult?: (requestId: string, idToken: string | null, error: string | null) => void;
       };
 
@@ -274,8 +384,7 @@ export default function Home() {
         await signInWithCredential(firebaseAuth, GoogleAuthProvider.credential(idToken));
         setAccountNotice("Connexion au compte ZODIX réussie.");
       } else {
-        await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
-        setAccountNotice("Connexion au compte ZODIX réussie.");
+        throw new Error("Utilise le bouton officiel Google affiché sur cette page pour te connecter.");
       }
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
@@ -848,7 +957,7 @@ ${data.text}`);
   }
 
   if (!accountUser) {
-    return <main className="zodix-auth-screen"><div className="zodix-auth-card"><div className="zodix-auth-logo">Z</div><h1>Bienvenue sur ZODIX</h1><p>Connecte-toi avec ton compte Google pour accéder à ton espace ZODIX.</p><button className="zodix-google-login" type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy}><span className="google-mark">G</span>{accountBusy ? "Connexion en cours…" : "Continuer avec Google"}</button>{accountNotice && <p className="zodix-auth-error" role="alert">{accountNotice}</p>}<small>Ton compte Google sert uniquement à te connecter à ZODIX. OpenRouter reste indépendant.</small></div></main>;
+    return <main className="zodix-auth-screen"><div className="zodix-auth-card"><div className="zodix-auth-logo">Z</div><h1>Bienvenue sur ZODIX</h1><p>Connecte-toi avec ton compte Google pour accéder à ton espace ZODIX.</p>{nativeAuthAvailable === true ? <button className="zodix-google-login" type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy}><span className="google-mark">G</span>{accountBusy ? "Connexion en cours…" : "Continuer avec Google"}</button> : nativeAuthAvailable === false ? <div className="zodix-google-button-container" ref={googleButtonContainerRef} aria-label="Connexion avec Google">{accountBusy && <span>Connexion en cours…</span>}</div> : <p role="status">Préparation de la connexion Google…</p>}{accountNotice && <p className="zodix-auth-error" role="alert">{accountNotice}</p>}<small>Ton compte Google sert uniquement à te connecter à ZODIX. OpenRouter reste indépendant.</small></div></main>;
   }
 
   return (
