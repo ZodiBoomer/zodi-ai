@@ -178,7 +178,9 @@ export default function Home() {
   const [authReady, setAuthReady] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
-  const [accountNotice, setAccountNotice] = useState("");\n  const [nativeAuthAvailable, setNativeAuthAvailable] = useState<boolean | null>(null);\n  const googleButtonContainerRef = useRef<HTMLDivElement>(null);
+  const [accountNotice, setAccountNotice] = useState("");
+  const [nativeAuthAvailable, setNativeAuthAvailable] = useState<boolean | null>(null);
+  const googleButtonContainerRef = useRef<HTMLDivElement>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const checkingUpdateRef = useRef(false);
   const promptedUpdateBuildRef = useRef<string | null>(null);
