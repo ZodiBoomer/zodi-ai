@@ -3,6 +3,8 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import type { ReactNode } from "react";
+import { auth } from "../lib/firebase";
+import { signOut } from "firebase/auth";
 
 type ImageAttachment = { dataUrl: string; mimeType: "image/jpeg" | "image/png" | "image/webp"; name: string };
 type AttachmentKind = "image" | "video" | "audio" | "document" | "file";
@@ -136,6 +138,7 @@ function AssistantContent({ content }: { content: string }) {
 }
 export default function Home() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const conversationStorageKey = `zodi-conversations-v2:${auth.currentUser?.uid ?? "guest"}`;
   const [activeId, setActiveId] = useState("");
   const [input, setInput] = useState("");
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
@@ -179,11 +182,18 @@ export default function Home() {
 
   useEffect(() => {
     let stored: Conversation[] = [];
-    try { stored = JSON.parse(localStorage.getItem("zodi-conversations-v2") || "[]"); } catch {}
+    try {
+      const scoped = localStorage.getItem(conversationStorageKey);
+      if (scoped) stored = JSON.parse(scoped);
+      else {
+        const legacy = localStorage.getItem("zodi-conversations-v2");
+        if (legacy) { stored = JSON.parse(legacy); localStorage.setItem(conversationStorageKey, legacy); }
+      }
+    } catch {}
     const initial = [createConversation(), ...stored];
     setConversations(initial); setActiveId(initial[0].id);
-  }, []);
-  useEffect(() => { const saved = conversations.filter((item) => item.messages.some((message) => message.role === "user")); localStorage.setItem("zodi-conversations-v2", JSON.stringify(saved)); }, [conversations]);
+  }, [conversationStorageKey]);
+  useEffect(() => { const saved = conversations.filter((item) => item.messages.some((message) => message.role === "user")); localStorage.setItem(conversationStorageKey, JSON.stringify(saved)); }, [conversations, conversationStorageKey]);
   useEffect(() => {
     if (!attachMenuOpen) return;
     const close = (event: PointerEvent) => {
@@ -801,7 +811,14 @@ ${data.text}`);
             <button type="button" className="conversation-delete-button" onClick={() => deleteConversation(item.id)} disabled={busy && item.id === activeId} aria-label={`Supprimer la conversation : ${item.title}`} title="Supprimer cette conversation"><Icon name="trash" size={15} /></button>
           </div>) : <p className="history-empty">Aucune conversation trouvée.</p>}
         </nav>
-        
+        <div className="sidebar-account" style={{ padding: "14px 12px", borderTop: "1px solid rgba(255,255,255,.1)", marginTop: "auto", color: "#d1d5db", fontSize: 12 }}>
+          <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 8 }} title={auth.currentUser?.email ?? "Compte ZODIX"}>
+            Connecté : {auth.currentUser?.displayName || auth.currentUser?.email || "Compte Google"}
+          </div>
+          <button type="button" onClick={() => void signOut(auth)} style={{ border: "1px solid rgba(255,255,255,.18)", borderRadius: 8, padding: "7px 10px", color: "inherit", background: "transparent", cursor: "pointer", width: "100%", textAlign: "left" }}>
+            Se déconnecter
+          </button>
+        </div>
       </aside>
       {sidebarOpen && <button className="sidebar-backdrop" type="button" aria-label="Revenir à la discussion" onClick={() => setSidebarOpen(false)} />}
       <section className="main-chat">
