@@ -21,7 +21,8 @@ type GoogleIdentityApi = {
     renderButton: (parent: HTMLElement, options: { type?: "standard"; theme?: "outline"; size?: "large"; text?: "continue_with"; shape?: "rectangular"; width?: number; logo_alignment?: "left"; locale?: string }) => void;
   } };
 };
-\ntype ZodiNativeBridge = { signInWithGoogle?: (requestId: string) => void; signOutGoogle?: () => void };
+
+type ZodiNativeBridge = { signInWithGoogle?: (requestId: string) => void; signOutGoogle?: () => void };
 const BUILD_ID = process.env.NEXT_PUBLIC_ZODI_BUILD_ID ?? "local";
 const welcome = (): Message[] => [{ role: "assistant", content: "Salut ! Je suis ZODIX. Comment puis-je t'aider aujourd'hui ?" }];
 const createConversation = (): Conversation => ({ id: crypto.randomUUID(), title: "Nouvelle discussion", messages: welcome(), updatedAt: Date.now() });
@@ -322,8 +323,7 @@ export default function Home() {
         await signInWithCredential(firebaseAuth, GoogleAuthProvider.credential(idToken));
         setAccountNotice("Connexion au compte ZODIX réussie.");
       } else {
-        await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
-        setAccountNotice("Connexion au compte ZODIX réussie.");
+        throw new Error("Le service de connexion Google n'est pas disponible dans cette fenêtre.");
       }
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
