@@ -1009,3 +1009,17 @@ html,body,.chatgpt-shell{overscroll-behavior-x:none}
 .account-notice{flex:none;margin:0 auto 8px;padding:8px 14px;max-width:min(90%,620px);border:1px solid #454545;border-radius:9px;background:#252525;color:#ddd;font-size:12px;text-align:center}
 @media(max-width:720px){.account-button{min-height:36px;max-width:138px;padding:0 8px;gap:6px;font-size:11px}.google-mark{width:18px;height:18px;font-size:12px}}
 @media(max-width:380px){.account-button{max-width:104px;padding:0 6px;gap:4px;font-size:10px}}
+
+
+/* Full-screen Google authentication gate shown before the ZODIX workspace. */
+.zodix-auth-screen{min-height:100dvh;width:100%;display:grid;place-items:center;padding:24px;background:#111;color:#f5f5f5}
+.zodix-auth-card{width:min(100%,420px);display:flex;flex-direction:column;align-items:center;text-align:center;gap:16px;padding:38px 30px;border:1px solid #333;border-radius:22px;background:#1b1b1b;box-shadow:0 20px 70px #0007}
+.zodix-auth-logo{display:grid;place-items:center;width:64px;height:64px;border-radius:20px;background:linear-gradient(145deg,#8b5cf6,#22c55e);font-size:38px;font-weight:800;color:white}
+.zodix-auth-card h1{margin:0;font-size:28px}.zodix-auth-card p{margin:0;color:#b9b9b9;line-height:1.55}.zodix-auth-card small{color:#929292;line-height:1.5}
+.zodix-google-login{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:50px;border:1px solid #555;border-radius:12px;background:#fff;color:#202124;font-size:14px;font-weight:650;cursor:pointer}
+.zodix-google-login:disabled{opacity:.65;cursor:wait}.zodix-auth-error{color:#ff8c8c!important;font-size:13px}
+.zodix-auth-spinner{width:24px;height:24px;border:3px solid #555;border-top-color:#a78bfa;border-radius:50%;animation:zodix-spin .8s linear infinite}
+@keyframes zodix-spin{to{transform:rotate(360deg)}}
+.main-chat{position:relative}.zodix-account-popover{position:absolute;z-index:80;right:180px;top:58px;display:flex;flex-direction:column;gap:8px;min-width:220px;padding:14px;border:1px solid #454545;border-radius:12px;background:#222;box-shadow:0 12px 35px #0008;color:#eee;font-size:12px}
+.zodix-account-popover span{color:#aaa;overflow-wrap:anywhere}.zodix-account-popover button{margin-top:6px;padding:9px;border:1px solid #555;border-radius:8px;background:#303030;color:#fff;cursor:pointer}
+@media(max-width:720px){.zodix-auth-card{padding:30px 22px}.zodix-account-popover{right:12px;top:54px}}
