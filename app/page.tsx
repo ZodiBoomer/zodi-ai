@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import type { ReactNode } from "react";
-import { onAuthStateChanged, signInWithPopup, signOut, GoogleAuthProvider, type User } from "firebase/auth";
+import { onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, GoogleAuthProvider, type User } from "firebase/auth";
 import { firebaseAuth } from "./firebase";
 
 type ImageAttachment = { dataUrl: string; mimeType: "image/jpeg" | "image/png" | "image/webp"; name: string };
@@ -233,10 +233,46 @@ export default function Home() {
     setAccountNotice("");
     setAccountBusy(true);
     try {
+      const native = window as Window & {
+        ZodiNative?: {
+          signInWithGoogle?: (requestId: string) => void;
+          signOutGoogle?: () => void;
+        };
+        __zodixGoogleSignInResult?: (requestId: string, idToken: string | null, error: string | null) => void;
+      };
+
       if (accountUser) {
+        native.ZodiNative?.signOutGoogle?.();
         await signOut(firebaseAuth);
         setAccountMenuOpen(false);
         setAccountNotice("Déconnexion du compte ZODIX effectuée.");
+      } else if (native.ZodiNative?.signInWithGoogle) {
+        const requestId = `zodix-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const idToken = await new Promise<string>((resolve, reject) => {
+          const previousHandler = native.__zodixGoogleSignInResult;
+          const timeout = window.setTimeout(() => {
+            native.__zodixGoogleSignInResult = previousHandler;
+            reject(new Error("La connexion Google prend trop de temps. Réessaie."));
+          }, 120000);
+
+          native.__zodixGoogleSignInResult = (receivedId, token, nativeError) => {
+            if (receivedId !== requestId) return;
+            window.clearTimeout(timeout);
+            native.__zodixGoogleSignInResult = previousHandler;
+            if (nativeError || !token) reject(new Error(nativeError || "La connexion Google a échoué."));
+            else resolve(token);
+          };
+
+          try {
+            native.ZodiNative?.signInWithGoogle?.(requestId);
+          } catch {
+            window.clearTimeout(timeout);
+            native.__zodixGoogleSignInResult = previousHandler;
+            reject(new Error("Impossible de démarrer la connexion Google native."));
+          }
+        });
+        await signInWithCredential(firebaseAuth, GoogleAuthProvider.credential(idToken));
+        setAccountNotice("Connexion au compte ZODIX réussie.");
       } else {
         await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
         setAccountNotice("Connexion au compte ZODIX réussie.");
@@ -249,7 +285,7 @@ export default function Home() {
         "auth/popup-closed-by-user": "La fenêtre de connexion Google a été fermée avant la fin.",
         "auth/operation-not-allowed": "La connexion Google n'est pas activée dans Firebase Authentication."
       };
-      setAccountNotice(messages[code] || "Connexion au compte ZODIX impossible. Réessaie.");
+      setAccountNotice(error instanceof Error && error.message ? error.message : messages[code] || "Connexion au compte ZODIX impossible. Réessaie.");
     } finally {
       setAccountBusy(false);
     }
