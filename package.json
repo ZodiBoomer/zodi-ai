@@ -1,6 +1,6 @@
 {
   "name": "zodi-ai-core",
-  "version": "1.7.5.5",
+  "version": "1.8.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -22,7 +22,8 @@
     "officeparser": "^8.9.0",
     "word-extractor": "^1.0.4",
     "libarchive.js": "^2.0.2",
-    "@vercel/blob": "^2.4.0"
+    "@vercel/blob": "^2.4.0",
+    "firebase": "^12.6.0"
   },
   "devDependencies": {
     "@types/node": "^22.18.6",
