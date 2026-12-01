@@ -51,16 +51,25 @@ internal static class GoogleDesktopOAuth
                 Process.Start(new ProcessStartInfo(authorizeUrl) { UseShellExecute = true });
                 var context = await listener.GetContextAsync().WaitAsync(timeout.Token);
                 var request = context.Request;
-                var response = context.Response;
-                var bytes = Encoding.UTF8.GetBytes("<!doctype html><meta charset=utf-8><title>ZODIX</title><p>Connexion Google terminée. Tu peux fermer cet onglet et revenir à ZODIX.</p>");
-                response.ContentType = "text/html; charset=utf-8";
-                response.ContentLength64 = bytes.Length;
-                await response.OutputStream.WriteAsync(bytes);
-                response.Close();
-    
+
+                // HttpListenerResponse.Close() may dispose the associated request.
+                // Read every callback value before sending/closing the response.
                 var returnedState = request.QueryString["state"];
                 var error = request.QueryString["error"];
                 var code = request.QueryString["code"];
+
+                var response = context.Response;
+                try
+                {
+                    var bytes = Encoding.UTF8.GetBytes("<!doctype html><meta charset=utf-8><title>ZODIX</title><p>Connexion Google terminée. Tu peux fermer cet onglet et revenir à ZODIX.</p>");
+                    response.ContentType = "text/html; charset=utf-8";
+                    response.ContentLength64 = bytes.Length;
+                    await response.OutputStream.WriteAsync(bytes);
+                }
+                finally
+                {
+                    response.Close();
+                }
                 if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException("Google a refusé la connexion : " + error);
                 if (!string.Equals(state, returnedState, StringComparison.Ordinal))
                     throw new InvalidOperationException("Réponse OAuth invalide (state incorrect).");
