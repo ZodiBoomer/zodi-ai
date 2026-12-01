@@ -152,6 +152,7 @@ export default function Home() {
   const videoInputRef = useRef<HTMLInputElement>(null);
   const otherInputRef = useRef<HTMLInputElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [status, setStatus] = useState("Connexion au service…");
   const [ready, setReady] = useState(false);
@@ -190,6 +191,8 @@ export default function Home() {
     setNativeAuthAvailable(Boolean(nativeWindow.ZodiNative?.signInWithGoogle));
   }, []);
 
+
+
   const active = conversations.find((item) => item.id === activeId);
   const messages = active?.messages ?? [];
   const latestAssistantIndex = messages.reduce((latest, message, index) => message.role === "assistant" ? index : latest, -1);
@@ -216,6 +219,17 @@ export default function Home() {
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", onKey); };
   }, [attachMenuOpen]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Node && !accountMenuRef.current?.contains(event.target)) setAccountMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setAccountMenuOpen(false); };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", onKey); };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     // Avoid a full-screen overlay intercepting mobile taps during startup.
@@ -857,7 +871,7 @@ ${data.text}`);
   }
 
   if (!accountUser) {
-    return <main className="zodix-auth-screen"><div className="zodix-auth-card"><div className="zodix-auth-logo">Z</div><h1>Bienvenue sur ZODIX</h1><p>Connecte-toi avec ton compte Google pour accéder à ton espace ZODIX.</p>{<button className="zodix-google-login" type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy || nativeAuthAvailable === null}><span className="google-mark">G</span>{accountBusy ? "Connexion en cours…" : nativeAuthAvailable === null ? "Préparation de la connexion…" : "Continuer avec Google"}</button>}{accountNotice && <p className="zodix-auth-error" role="alert">{accountNotice}</p>}<small>Ton compte Google sert uniquement à te connecter à ZODIX. OpenRouter reste indépendant.</small></div></main>;
+    return <main className="zodix-auth-screen"><div className="zodix-auth-card"><div className="zodix-auth-logo">Z</div><h1>Bienvenue sur ZODIX</h1><p>Connecte-toi avec ton compte Google pour accéder à ton espace ZODIX.</p><button className="zodix-google-login" type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy || nativeAuthAvailable === null}><span className="google-mark">G</span>{accountBusy ? "Connexion en cours…" : nativeAuthAvailable === null ? "Préparation de la connexion…" : "Continuer avec Google"}</button>{accountNotice && <p className="zodix-auth-error" role="alert">{accountNotice}</p>}<small>Ton compte Google sert uniquement à te connecter à ZODIX. OpenRouter reste indépendant.</small></div></main>;
   }
 
   return (
@@ -900,7 +914,7 @@ ${data.text}`);
           <div className="topbar-left">
             <button className="icon-button" type="button" onClick={() => setSidebarOpen((open) => !open)} aria-label="Ouvrir ou fermer le menu" title="Menu"><Icon name="menu" /></button><span className="topbar-brand">ZODIX</span>
           </div>
-          <div className="topbar-right"><button className="account-button" type="button" onClick={() => setAccountMenuOpen((open) => !open)} disabled={accountBusy} aria-expanded={accountMenuOpen} title="Ouvrir les options du compte ZODIX"><span className="google-mark">G</span><span>{accountUser.displayName || accountUser.email || "Mon compte"}</span></button>{accountMenuOpen && <div className="zodix-account-popover"><strong>{accountUser.displayName || "Compte ZODIX"}</strong><span>{accountUser.email}</span><button type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy}>Se déconnecter</button></div>}<span className={`connection-label ${statusTone}`} title={status}><i />{ready ? "En ligne" : "Connexion…"}</span><button className="icon-button" type="button" onClick={renameActiveChat} disabled={!active || busy} title="Renommer la conversation" aria-label="Renommer la conversation"><Icon name="edit" /></button><button className="update-button" type="button" onClick={() => void checkForUpdates(true)} disabled={checkingUpdate} title={updateStatus} aria-label="Mettre à jour ZODIX"><Icon name="refresh" size={16} /><span>{checkingUpdate ? "Vérification…" : "Mettre à jour"}</span></button></div>
+          <div className="topbar-right"><div className="account-menu-wrap" ref={accountMenuRef}><button className="account-button" type="button" onClick={() => setAccountMenuOpen((open) => !open)} disabled={accountBusy} aria-expanded={accountMenuOpen} aria-haspopup="menu" title="Ouvrir les options du compte ZODIX"><span className="google-mark">G</span><span>{accountUser.displayName || accountUser.email || "Mon compte"}</span></button>{accountMenuOpen && <div className="zodix-account-popover" role="menu"><strong>{accountUser.displayName || "Compte ZODIX"}</strong><span>{accountUser.email}</span><button type="button" role="menuitem" onClick={() => void handleGoogleAccount()} disabled={accountBusy}>Se déconnecter</button></div>}</div><span className={`connection-label ${statusTone}`} title={status}><i />{ready ? "En ligne" : "Connexion…"}</span><button className="icon-button" type="button" onClick={renameActiveChat} disabled={!active || busy} title="Renommer la conversation" aria-label="Renommer la conversation"><Icon name="edit" /></button><button className="update-button" type="button" onClick={() => void checkForUpdates(true)} disabled={checkingUpdate} title={updateStatus} aria-label="Mettre à jour ZODIX"><Icon name="refresh" size={16} /><span>{checkingUpdate ? "Vérification…" : "Mettre à jour"}</span></button></div>
         </header>
         {accountNotice && <div className="account-notice" role="status">{accountNotice}</div>}
         <div className="conversation-viewport">

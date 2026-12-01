@@ -1021,6 +1021,6 @@ html,body,.chatgpt-shell{overscroll-behavior-x:none}
 .zodix-google-button-container{display:flex;justify-content:center;align-items:center;width:100%;min-height:44px}.zodix-google-button-container[aria-busy="true"]{opacity:.65;pointer-events:none}
 .zodix-auth-spinner{width:24px;height:24px;border:3px solid #555;border-top-color:#a78bfa;border-radius:50%;animation:zodix-spin .8s linear infinite}
 @keyframes zodix-spin{to{transform:rotate(360deg)}}
-.main-chat{position:relative}.zodix-account-popover{position:absolute;z-index:80;right:180px;top:58px;display:flex;flex-direction:column;gap:8px;min-width:220px;padding:14px;border:1px solid #454545;border-radius:12px;background:#222;box-shadow:0 12px 35px #0008;color:#eee;font-size:12px}
+.main-chat{position:relative}.account-menu-wrap{position:relative;display:flex;align-items:center;flex:none}.zodix-account-popover{position:absolute;z-index:80;right:0;top:calc(100% + 8px);display:flex;flex-direction:column;gap:8px;width:max-content;min-width:220px;max-width:min(280px,calc(100vw - 24px));padding:14px;border:1px solid #454545;border-radius:12px;background:#222;box-shadow:0 12px 35px #0008;color:#eee;font-size:12px}
 .zodix-account-popover span{color:#aaa;overflow-wrap:anywhere}.zodix-account-popover button{margin-top:6px;padding:9px;border:1px solid #555;border-radius:8px;background:#303030;color:#fff;cursor:pointer}
-@media(max-width:720px){.zodix-auth-card{padding:30px 22px}.zodix-account-popover{right:12px;top:54px}}
+@media(max-width:720px){.zodix-auth-card{padding:30px 22px}.zodix-account-popover{right:0;top:calc(100% + 6px)}}
