@@ -31,7 +31,7 @@ internal static class GoogleDesktopOAuth
             var redirectUri = $"http://localhost:{port}/";
             listener.Prefixes.Add(redirectUri);
             listener.Start();
-    
+
             var state = RandomBase64Url(32);
             var verifier = RandomBase64Url(64);
             var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
@@ -44,12 +44,37 @@ internal static class GoogleDesktopOAuth
             };
             var authorizeUrl = "https://accounts.google.com/o/oauth2/v2/auth?" +
                 string.Join("&", query.Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
-    
+
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
             try
             {
                 Process.Start(new ProcessStartInfo(authorizeUrl) { UseShellExecute = true });
-                var context = await listener.GetContextAsync().WaitAsync(timeout.Token);
+
+                // Do not use Task.WaitAsync(timeout.Token) around GetContextAsync:
+                // cancelling that wrapper leaves the listener's underlying accept pending.
+                // Stop the listener and observe the accept task before disposing the listener.
+                var pendingContext = listener.GetContextAsync();
+                var timeoutSignal = Task.Delay(Timeout.Infinite, timeout.Token);
+                if (await Task.WhenAny(pendingContext, timeoutSignal) != pendingContext)
+                {
+                    listener.Stop();
+                    try
+                    {
+                        await pendingContext.ConfigureAwait(false);
+                    }
+                    catch (HttpListenerException)
+                    {
+                        // Expected when Stop() aborts the pending accept.
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // Observe a late completion without leaking an unobserved exception.
+                    }
+
+                    throw new OperationCanceledException(timeout.Token);
+                }
+
+                var context = await pendingContext.ConfigureAwait(false);
                 var request = context.Request;
 
                 // HttpListenerResponse.Close() may dispose the associated request.
@@ -70,12 +95,14 @@ internal static class GoogleDesktopOAuth
                 {
                     response.Close();
                 }
-                if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException("Google a refusé la connexion : " + error);
+
+                if (!string.IsNullOrEmpty(error))
+                    throw new InvalidOperationException("Google a refusé la connexion : " + error);
                 if (!string.Equals(state, returnedState, StringComparison.Ordinal))
                     throw new InvalidOperationException("Réponse OAuth invalide (state incorrect).");
                 if (string.IsNullOrWhiteSpace(code))
                     throw new InvalidOperationException("Google n'a pas renvoyé de code d'autorisation.");
-    
+
                 using var tokenRequest = new HttpRequestMessage(HttpMethod.Post, "https://oauth2.googleapis.com/token")
                 {
                     Content = new FormUrlEncodedContent(new Dictionary<string, string>
@@ -89,9 +116,11 @@ internal static class GoogleDesktopOAuth
                 var payload = await tokenResponse.Content.ReadAsStringAsync(timeout.Token);
                 if (!tokenResponse.IsSuccessStatusCode)
                     throw new InvalidOperationException("Échange OAuth impossible : " + payload);
+
                 using var document = JsonDocument.Parse(payload);
                 if (!document.RootElement.TryGetProperty("id_token", out var idToken) || string.IsNullOrWhiteSpace(idToken.GetString()))
                     throw new InvalidOperationException("Google n'a pas renvoyé de jeton d'identité.");
+
                 return idToken.GetString()!;
             }
             catch (OperationCanceledException)
