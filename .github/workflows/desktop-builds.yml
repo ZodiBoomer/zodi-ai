@@ -52,7 +52,7 @@ jobs:
       ZODI_VERSION: 1.8.8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Generate Windows application icon from the official ZODIX artwork
@@ -91,7 +91,7 @@ jobs:
       ZODI_VERSION: 1.8.8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Generate Linux application icon from the official ZODIX artwork
