@@ -1,0 +1,1 @@
+    return <div key={index} className="rich-heading-block"><HeadingTag>{inlineMarkdown(heading[2])}</HeadingTag>{rest ? <p>{inlineMarkdown(rest)}</p> : null}</div>;
