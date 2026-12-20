@@ -1,26 +1,9 @@
-import { getApp } from "firebase/app";
-import { collection, deleteDoc, doc, getDocs, getFirestore, setDoc } from "firebase/firestore";
 import type { Conversation } from "./attachments";
 
 export type CloudStatus = "loading" | "saving" | "saved" | "error";
 
-// Firestore limits one document to 1 MiB. Keep a margin for the JSON envelope and metadata.
+// Keep a margin below the server limit for the JSON envelope and metadata.
 const MAX_CONVERSATION_LENGTH = 900000;
-const SAFE_ID_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
-
-function safeDocId(id: string) {
-  let safe = "";
-  for (const character of id) safe += SAFE_ID_CHARACTERS.includes(character) ? character : "_" + character.codePointAt(0)!.toString(16);
-  return safe.slice(0, 200) || "conversation";
-}
-
-function conversationsCollection(uid: string) {
-  return collection(getFirestore(getApp()), "users", uid, "conversations");
-}
-
-function conversationDocument(uid: string, conversationId: string) {
-  return doc(getFirestore(getApp()), "users", uid, "conversations", safeDocId(conversationId));
-}
 
 export function mergeConversations(local: Conversation[], remote: Conversation[]) {
   const byId = new Map<string, Conversation>();
@@ -32,30 +15,36 @@ export function mergeConversations(local: Conversation[], remote: Conversation[]
 }
 
 // Load every conversation saved on the Google account of this user.
-export async function loadCloudConversations(uid: string): Promise<Conversation[]> {
-  const snapshot = await getDocs(conversationsCollection(uid));
-  const list: Conversation[] = [];
-  snapshot.forEach((item) => {
-    const raw = item.data().data;
-    if (typeof raw !== "string") return;
-    try {
-      const parsed = JSON.parse(raw) as Conversation;
-      if (parsed && typeof parsed.id === "string" && Array.isArray(parsed.messages)) list.push(parsed);
-    } catch {}
+export async function loadCloudConversations(idToken: string): Promise<Conversation[]> {
+  const response = await fetch("/api/backup", {
+    headers: { Authorization: "Bearer " + idToken },
+    cache: "no-store"
   });
-  return list;
+  if (!response.ok) throw new Error("Lecture de la sauvegarde impossible.");
+  const payload = await response.json() as { conversations?: unknown };
+  if (!Array.isArray(payload.conversations)) return [];
+  return payload.conversations.filter((item): item is Conversation => {
+    if (!item || typeof item !== "object") return false;
+    const candidate = item as { id?: unknown; messages?: unknown };
+    return typeof candidate.id === "string" && Array.isArray(candidate.messages);
+  });
 }
 
-export async function saveCloudConversation(uid: string, conversation: Conversation) {
+export async function saveCloudConversation(idToken: string, conversation: Conversation) {
   const data = JSON.stringify(conversation);
   if (data.length > MAX_CONVERSATION_LENGTH) throw new Error("Conversation trop lourde pour la sauvegarde cloud.");
-  await setDoc(conversationDocument(uid, conversation.id), {
-    data,
-    title: conversation.title,
-    updatedAt: conversation.updatedAt
+  const response = await fetch("/api/backup", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + idToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ conversation })
   });
+  if (!response.ok) throw new Error("Enregistrement de la sauvegarde impossible.");
 }
 
-export async function deleteCloudConversation(uid: string, conversationId: string) {
-  await deleteDoc(conversationDocument(uid, conversationId));
+export async function deleteCloudConversation(idToken: string, conversationId: string) {
+  const response = await fetch("/api/backup?id=" + encodeURIComponent(conversationId), {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + idToken }
+  });
+  if (!response.ok) throw new Error("Suppression de la sauvegarde impossible.");
 }

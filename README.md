@@ -48,6 +48,15 @@ Pour le développement local, placer les clés dans `.env.local`, qui ne doit ja
 - Android : Credential Manager avec le client Web Firebase, puis `signInWithCredential` côté Firebase. L'empreinte SHA-1 de la clé de signature de l'APK doit être enregistrée dans Firebase pour le package `fr.zodi.ai`.
 - Les erreurs Google sont affichées en français (annulation, expiration, empreinte refusée, Play Services manquant, etc.).
 
+## Sauvegarde Google
+
+- Les conversations contenant au moins un message utilisateur sont sauvegardées sur le compte Google connecté, après 1,5 seconde sans modification.
+- Le navigateur envoie le jeton Firebase du compte Google à `/api/backup` (`GET`, `POST`, `DELETE`).
+- Le serveur vérifie ce jeton auprès de Firebase, puis stocke chaque conversation dans un blob privé Vercel (`backups/<uid>/<conversation>.json`). Seul le titulaire du compte Google peut lire ou modifier ses sauvegardes.
+- Aucune base Firestore n'est nécessaire.
+- Une conversation dépassant 900 000 caractères n'est pas sauvegardée.
+- L'indicateur du menu compte affiche « Sauvegarde Google : à jour / en cours… / indisponible ».
+
 ## Mises à jour des applications
 
 - Les clients Windows et Linux vérifient le manifeste stable public au démarrage et via le bouton « Mettre à jour ».
