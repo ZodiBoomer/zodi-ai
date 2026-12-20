@@ -1,0 +1,20 @@
+  const fence = String.fromCharCode(96).repeat(3);
+  const blocks: Array<{ kind: "text" | "code"; value: string }> = [];
+  let buffer: string[] = [];
+  let codeBuffer: string[] = [];
+  let inCode = false;
+  const flushText = () => {
+    if (buffer.length) { blocks.push({ kind: "text", value: buffer.join("\\n") }); buffer = []; }
+  };
+  for (const line of content.split("\\n")) {
+    if (line.trimStart().startsWith(fence)) {
+      if (inCode) { blocks.push({ kind: "code", value: codeBuffer.join("\\n") }); codeBuffer = []; inCode = false; }
+      else { flushText(); inCode = true; }
+      continue;
+    }
+    if (inCode) codeBuffer.push(line);
+    else if (!line.trim()) flushText();
+    else buffer.push(line);
+  }
+  if (inCode) blocks.push({ kind: "code", value: codeBuffer.join("\\n") });
+  else flushText();
