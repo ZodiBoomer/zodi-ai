@@ -41,6 +41,13 @@ npm run build
 
 Pour le développement local, placer les clés dans `.env.local`, qui ne doit jamais être commitée.
 
+## Connexion Google
+
+- Site web : Firebase `signInWithPopup`, avec bascule automatique vers `signInWithRedirect` si le navigateur bloque les fenêtres pop-up. Le domaine `zodi-ai-core.vercel.app` doit rester autorisé dans Firebase Authentication (Domaines autorisés).
+- Windows et Linux : OAuth Google natif dans le navigateur système (PKCE, retour sur `http://localhost:<port>/`). Le client OAuth de type « Application de bureau » doit exister dans le projet Firebase `zodix-fa5a1`.
+- Android : Credential Manager avec le client Web Firebase, puis `signInWithCredential` côté Firebase. L'empreinte SHA-1 de la clé de signature de l'APK doit être enregistrée dans Firebase pour le package `fr.zodi.ai`.
+- Les erreurs Google sont affichées en français (annulation, expiration, empreinte refusée, Play Services manquant, etc.).
+
 ## Mises à jour des applications
 
 - Les clients Windows et Linux vérifient le manifeste stable public au démarrage et via le bouton « Mettre à jour ».
