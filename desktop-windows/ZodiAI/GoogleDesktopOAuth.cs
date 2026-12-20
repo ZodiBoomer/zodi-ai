@@ -48,7 +48,14 @@ internal static class GoogleDesktopOAuth
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
             try
             {
-                Process.Start(new ProcessStartInfo(authorizeUrl) { UseShellExecute = true });
+                try
+                {
+                    Process.Start(new ProcessStartInfo(authorizeUrl) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException("Impossible d'ouvrir le navigateur pour la connexion Google. Vérifie qu'un navigateur par défaut est configuré, puis réessaie.", ex);
+                }
 
                 // Do not use Task.WaitAsync(timeout.Token) around GetContextAsync:
                 // cancelling that wrapper leaves the listener's underlying accept pending.
@@ -97,7 +104,7 @@ internal static class GoogleDesktopOAuth
                 }
 
                 if (!string.IsNullOrEmpty(error))
-                    throw new InvalidOperationException("Google a refusé la connexion : " + error);
+                    throw new InvalidOperationException(DescribeAuthorizeError(error));
                 if (!string.Equals(state, returnedState, StringComparison.Ordinal))
                     throw new InvalidOperationException("Réponse OAuth invalide (state incorrect).");
                 if (string.IsNullOrWhiteSpace(code))
@@ -115,7 +122,7 @@ internal static class GoogleDesktopOAuth
                 using var tokenResponse = await Http.SendAsync(tokenRequest, timeout.Token);
                 var payload = await tokenResponse.Content.ReadAsStringAsync(timeout.Token);
                 if (!tokenResponse.IsSuccessStatusCode)
-                    throw new InvalidOperationException("Échange OAuth impossible : " + payload);
+                    throw new InvalidOperationException(DescribeTokenError(payload));
 
                 using var document = JsonDocument.Parse(payload);
                 if (!document.RootElement.TryGetProperty("id_token", out var idToken) || string.IsNullOrWhiteSpace(idToken.GetString()))
@@ -127,11 +134,50 @@ internal static class GoogleDesktopOAuth
             {
                 throw new InvalidOperationException("La connexion Google a expiré. Réessaie.");
             }
+            catch (HttpRequestException ex)
+            {
+                throw new InvalidOperationException("Impossible de joindre Google pour terminer la connexion. Vérifie ta connexion Internet puis réessaie.", ex);
+            }
         }
         finally
         {
             SignInGate.Release();
         }
+    }
+
+    private static string DescribeAuthorizeError(string error) => error switch
+    {
+        "access_denied" => "Tu as annulé la connexion Google.",
+        "redirect_uri_mismatch" => "L'adresse de retour OAuth n'est pas autorisée pour ce client Google.",
+        "invalid_client" => "Le client OAuth Google de ZODIX n'est pas reconnu.",
+        "disallowed_useragent" => "Google refuse les navigateurs intégrés. Réessaie depuis le navigateur système.",
+        _ => "Google a refusé la connexion : " + error
+    };
+
+    // Extract Google's error code instead of showing the raw JSON response to the user.
+    private static string DescribeTokenError(string payload)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            var code = root.TryGetProperty("error", out var errorValue) ? errorValue.GetString() : null;
+            var description = root.TryGetProperty("error_description", out var descriptionValue) ? descriptionValue.GetString() : null;
+            if (!string.IsNullOrWhiteSpace(code))
+                return code switch
+                {
+                    "invalid_grant" => "Le code Google a expiré ou a déjà été utilisé. Réessaie.",
+                    "redirect_uri_mismatch" => "L'adresse de retour OAuth n'est pas autorisée pour ce client Google.",
+                    "invalid_client" => "Le client OAuth Google de ZODIX n'est pas reconnu.",
+                    "unauthorized_client" => "Ce client Google n'est pas autorisé pour la connexion de bureau.",
+                    _ => "Échange OAuth impossible : " + code + (string.IsNullOrWhiteSpace(description) ? "" : " — " + description)
+                };
+        }
+        catch (JsonException)
+        {
+            // Fall through to the generic message below.
+        }
+        return "Échange OAuth impossible. Réessaie.";
     }
 
     private static int GetFreePort()
