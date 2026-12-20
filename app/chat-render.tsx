@@ -21,7 +21,7 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     send: <><path d="m5 12 14-7-4 14-3-6-7-1Z" /><path d="m12 13 7-8" /></>,
     stop: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />,
     sparkles: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /><path d="m19 14 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z" /></>,
-    "message-square": <><path d="M20 11.5a7.5 7.5 0 0 0-7.5 7.5H5l1.5-3A7.5 7.5 0 1 1 20 11.5Z" /></>
+    "message-square": <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3A7.5 7.5 0 1 1 20 11.5Z" /></>
   };
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
@@ -111,6 +111,12 @@ export type ChatViewProps = {
   sidebarOpen: boolean;
   setSidebarOpen: Dispatch<SetStateAction<boolean>>;
   touchStartRef: RefObject<{ x: number; y: number; target: EventTarget | null } | null>;
+  historyQuery: string;
+  setHistoryQuery: Dispatch<SetStateAction<string>>;
+  visibleConversations: Conversation[];
+  revealedDeleteId: string | null;
+  setRevealedDeleteId: Dispatch<SetStateAction<string | null>>;
+  conversationTouchRef: RefObject<{ id: string; x: number; y: number } | null>;
   activeId: string;
   setActiveId: Dispatch<SetStateAction<string>>;
   deleteConversation: (id: string) => void;
