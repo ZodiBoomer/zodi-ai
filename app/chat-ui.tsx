@@ -1,11 +1,15 @@
 "use client";
 
 import type { ChatViewProps } from "./chat-render";
+import type { CloudStatus } from "./cloud-backup";
 import { AssistantContent, Icon } from "./chat-render";
 import { Composer } from "./composer";
 import { attachmentUrl, formatFileSize } from "./attachments";
 
-export function ChatView(props: ChatViewProps) {
+export type ChatViewWithCloudProps = ChatViewProps & { cloudStatus?: CloudStatus | "" };
+
+export function ChatView(props: ChatViewWithCloudProps) {
+  const { cloudStatus = "", ...chatProps } = props;
   const {
     sidebarOpen,
     setSidebarOpen,
@@ -55,7 +59,7 @@ export function ChatView(props: ChatViewProps) {
     startNewChat,
     latestAssistantIndex,
     latestUserIndex
-  } = props;
+  } = chatProps;
   return (
     <main
       className={`chatgpt-shell ${sidebarOpen ? "" : "sidebar-collapsed"}`}
@@ -96,7 +100,7 @@ export function ChatView(props: ChatViewProps) {
           <div className="topbar-left">
             <button className="icon-button" type="button" onClick={() => setSidebarOpen((open) => !open)} aria-label="Ouvrir ou fermer le menu" title="Menu"><Icon name="menu" /></button><span className="topbar-brand">ZODIX</span>
           </div>
-          <div className="topbar-right"><div className="account-menu-wrap" ref={accountMenuRef}><button className="account-button" type="button" onClick={() => setAccountMenuOpen((open) => !open)} disabled={accountBusy} aria-expanded={accountMenuOpen} aria-haspopup="menu" title="Ouvrir les options du compte ZODIX"><span className="google-mark">G</span><span>{accountUser.displayName || accountUser.email || "Mon compte"}</span></button>{accountMenuOpen && <div className="zodix-account-popover" role="menu"><strong>{accountUser.displayName || "Compte ZODIX"}</strong><span>{accountUser.email}</span><button type="button" role="menuitem" onClick={() => void handleGoogleAccount()} disabled={accountBusy}>Se déconnecter</button></div>}</div><span className={`connection-label ${statusTone}`} title={status}><i />{ready ? "En ligne" : "Connexion…"}</span><button className="icon-button" type="button" onClick={renameActiveChat} disabled={!active || busy} title="Renommer la conversation" aria-label="Renommer la conversation"><Icon name="edit" /></button><button className="update-button" type="button" onClick={() => void checkForUpdates(true)} disabled={checkingUpdate} title={updateStatus} aria-label="Mettre à jour ZODIX"><Icon name="refresh" size={16} /><span>{checkingUpdate ? "Vérification…" : "Mettre à jour"}</span></button></div>
+          <div className="topbar-right"><div className="account-menu-wrap" ref={accountMenuRef}><button className="account-button" type="button" onClick={() => setAccountMenuOpen((open) => !open)} disabled={accountBusy} aria-expanded={accountMenuOpen} aria-haspopup="menu" title="Ouvrir les options du compte ZODIX"><span className="google-mark">G</span><span>{accountUser.displayName || accountUser.email || "Mon compte"}</span></button>{accountMenuOpen && <div className="zodix-account-popover" role="menu"><strong>{accountUser.displayName || "Compte ZODIX"}</strong><span>{accountUser.email}</span>{cloudStatus && <span className="zodix-cloud-status" style={{ color: "#8fd19e" }}>{cloudStatus === "loading" ? "Sauvegarde Google : chargement…" : cloudStatus === "saving" ? "Sauvegarde Google : en cours…" : cloudStatus === "saved" ? "Sauvegarde Google : à jour" : "Sauvegarde Google : indisponible"}</span>}<button type="button" role="menuitem" onClick={() => void handleGoogleAccount()} disabled={accountBusy}>Se déconnecter</button></div>}</div><span className={`connection-label ${statusTone}`} title={status}><i />{ready ? "En ligne" : "Connexion…"}</span><button className="icon-button" type="button" onClick={renameActiveChat} disabled={!active || busy} title="Renommer la conversation" aria-label="Renommer la conversation"><Icon name="edit" /></button><button className="update-button" type="button" onClick={() => void checkForUpdates(true)} disabled={checkingUpdate} title={updateStatus} aria-label="Mettre à jour ZODIX"><Icon name="refresh" size={16} /><span>{checkingUpdate ? "Vérification…" : "Mettre à jour"}</span></button></div>
         </header>
         {accountNotice && <div className="account-notice" role="status">{accountNotice}</div>}
         <div className="conversation-viewport">
