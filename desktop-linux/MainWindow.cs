@@ -163,6 +163,7 @@ public sealed class MainWindow : Window
               if (window.__zodiNativeBridgeInstalled) return;
               window.__zodiNativeBridgeInstalled = true;
               window.ZodiNative = window.ZodiNative || { signInWithGoogle: requestId => window.invokeCSharpAction(JSON.stringify({ type: "googleSignIn", requestId })) };
+              try { window.dispatchEvent(new Event("zodix-native-ready")); } catch (_) {}
               const send = payload => window.invokeCSharpAction(JSON.stringify(payload));
               if (!navigator.share) {
                 Object.defineProperty(navigator, "share", {
@@ -269,7 +270,7 @@ public sealed class MainWindow : Window
                     {
                         new TextBlock
                         {
-                            Text = "La version 1.7.5.3 est prête. Veux-tu ouvrir le gestionnaire de logiciels pour l'installer ?",
+                            Text = "Une nouvelle version de ZODIX est prête. Veux-tu ouvrir le gestionnaire de logiciels pour l'installer ?",
                             TextWrapping = Avalonia.Media.TextWrapping.Wrap
                         },
                         new StackPanel

@@ -1,6 +1,6 @@
 #define MyAppName "ZODIX"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.0"
+  #define MyAppVersion "1.8.9"
 #endif
 #define MyAppPublisher "ZodiBoomer"
 #define MyAppExeName "ZodiAI.exe"
