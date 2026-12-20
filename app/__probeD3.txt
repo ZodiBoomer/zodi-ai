@@ -1,7 +1,0 @@
-    if (lines.every((line) => /^\\s*[-*]\\s+\\[[ xX]\\]\\s+/.test(line))) return <InteractiveTaskList key={index} items={lines} />;
-    if (lines.every((line) => /^\\s*[-*]\\s+\\(\\s*\\)\\s+/.test(line))) return <InteractiveTaskList key={index} mode="single" items={lines} />;
-    if (lines.every((line) => /^\\s*[-*]\\s+/.test(line))) return <ul key={index}>{lines.map((line, i) => <li key={i}>{inlineMarkdown(line.replace(/^\\s*[-*]\\s+/, ""))}</li>)}</ul>;
-    if (lines.every((line) => /^\\s*\\d+[.)]\\s+/.test(line))) return <ol key={index}>{lines.map((line, i) => <li key={i}>{inlineMarkdown(line.replace(/^\\s*\\d+[.)]\\s+/, ""))}</li>)}</ol>;
-    if (lines.every((line) => line.startsWith(">"))) return <blockquote key={index}>{inlineMarkdown(lines.map((line) => line.replace(/^>\\s?/, "")).join(" "))}</blockquote>;
-    return <p key={index}>{inlineMarkdown(item.value.replace(/\\n/g, " "))}</p>;
-  })}</div>;

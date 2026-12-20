@@ -1,1 +1,0 @@
-const status = /^\\[!?((?:SUCCESS|ERROR|WARNING|INFO|NEUTRAL))\\]\\s*:?[ \\t]*(.*)$/i.exec(trimmed);

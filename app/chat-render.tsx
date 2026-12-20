@@ -56,3 +56,117 @@ function InteractiveTaskList({ items, mode = "multiple" }: { items: string[]; mo
     </li>)}
   </ul>;
 }
+
+export function AssistantContent({ content }: { content: string }) {
+  const fence = String.fromCharCode(96).repeat(3);
+  const blocks: Array<{ kind: "text" | "code"; value: string }> = [];
+  let buffer: string[] = [];
+  let codeBuffer: string[] = [];
+  let inCode = false;
+  const flushText = () => {
+    if (buffer.length) { blocks.push({ kind: "text", value: buffer.join("\\n") }); buffer = []; }
+  };
+  for (const line of content.split("\\n")) {
+    if (line.trimStart().startsWith(fence)) {
+      if (inCode) { blocks.push({ kind: "code", value: codeBuffer.join("\\n") }); codeBuffer = []; inCode = false; }
+      else { flushText(); inCode = true; }
+      continue;
+    }
+    if (inCode) codeBuffer.push(line);
+    else if (!line.trim()) flushText();
+    else buffer.push(line);
+  }
+  if (inCode) blocks.push({ kind: "code", value: codeBuffer.join("\\n") });
+  else flushText();
+
+  return <div className="rich-content">{blocks.map((item, index) => {
+    if (item.kind === "code") return <pre key={index}><code>{item.value}</code></pre>;
+    const lines = item.value.split("\\n");
+    const trimmed = item.value.trim();
+    const status = /^\\[!?((?:SUCCESS|ERROR|WARNING|INFO|NEUTRAL))\\]\\s*:?[ \\t]*(.*)$/i.exec(trimmed);
+    if (status) {
+      const tone = status[1].toLowerCase();
+      const labels: Record<string, string> = { success: "Validé", error: "Erreur", warning: "À vérifier", info: "Information", neutral: "Neutre" };
+      return <div key={index} className={`status-card status-${tone}`} role="status">
+        <span className="status-square" aria-hidden="true" />
+        <div className="status-card-content"><span className="status-label">{labels[tone]}</span><div>{inlineMarkdown(status[2] || labels[tone])}</div></div>
+      </div>;
+    }
+    const heading = /^(#+)\\s+(.+)$/.exec(lines[0]);
+    if (heading && heading[1].length <= 3) {
+      const rest = lines.slice(1).join(" ").trim();
+      const HeadingTag = heading[1].length === 1 ? "h2" : heading[1].length === 2 ? "h3" : "h4";
+      return <div key={index} className="rich-heading-block"><HeadingTag>{inlineMarkdown(heading[2])}</HeadingTag>{rest ? <p>{inlineMarkdown(rest)}</p> : null}</div>;
+    }
+    if (lines.every((line) => /^\\s*[-*]\\s+\\[[ xX]\\]\\s+/.test(line))) return <InteractiveTaskList key={index} items={lines} />;
+    if (lines.every((line) => /^\\s*[-*]\\s+\\(\\s*\\)\\s+/.test(line))) return <InteractiveTaskList key={index} mode="single" items={lines} />;
+    if (lines.every((line) => /^\\s*[-*]\\s+/.test(line))) return <ul key={index}>{lines.map((line, i) => <li key={i}>{inlineMarkdown(line.replace(/^\\s*[-*]\\s+/, ""))}</li>)}</ul>;
+    if (lines.every((line) => /^\\s*\\d+[.)]\\s+/.test(line))) return <ol key={index}>{lines.map((line, i) => <li key={i}>{inlineMarkdown(line.replace(/^\\s*\\d+[.)]\\s+/, ""))}</li>)}</ol>;
+    if (lines.every((line) => line.startsWith(">"))) return <blockquote key={index}>{inlineMarkdown(lines.map((line) => line.replace(/^>\\s?/, "")).join(" "))}</blockquote>;
+    return <p key={index}>{inlineMarkdown(item.value.replace(/\\n/g, " "))}</p>;
+  })}</div>;
+}
+
+export type ChatViewProps = {
+  sidebarOpen: boolean;
+  setSidebarOpen: Dispatch<SetStateAction<boolean>>;
+  touchStartRef: RefObject<{ x: number; y: number; target: EventTarget | null } | null>;
+  activeId: string;
+  setActiveId: Dispatch<SetStateAction<string>>;
+  deleteConversation: (id: string) => void;
+  busy: boolean;
+  active: Conversation | undefined;
+  ready: boolean;
+  status: string;
+  statusTone: string;
+  accountMenuRef: RefObject<HTMLDivElement | null>;
+  accountMenuOpen: boolean;
+  setAccountMenuOpen: Dispatch<SetStateAction<boolean>>;
+  accountBusy: boolean;
+  handleGoogleAccount: () => Promise<void>;
+  accountUser: User;
+  renameActiveChat: () => void;
+  checkForUpdates: (reload?: boolean) => Promise<void>;
+  checkingUpdate: boolean;
+  updateStatus: string;
+  accountNotice: string;
+  messages: Message[];
+  activityAnchorIndex: number;
+  activitySteps: string[];
+  activityOpen: boolean;
+  setActivityOpen: Dispatch<SetStateAction<boolean>>;
+  openUserMessageMenu: (index: number, x: number, y: number) => void;
+  userMessageMenu: { index: number; x: number; y: number } | null;
+  setUserMessageMenu: Dispatch<SetStateAction<{ index: number; x: number; y: number } | null>>;
+  longPressTimerRef: RefObject<ReturnType<typeof setTimeout> | null>;
+  editUserMessage: (index: number) => void;
+  copyMessage: (content: string) => Promise<void>;
+  regenerate: (index: number) => Promise<void>;
+  shareMessage: (content: string) => Promise<void>;
+  chatEndRef: RefObject<HTMLDivElement | null>;
+  imageInputRef: RefObject<HTMLInputElement | null>;
+  cameraInputRef: RefObject<HTMLInputElement | null>;
+  fileInputRef: RefObject<HTMLInputElement | null>;
+  audioInputRef: RefObject<HTMLInputElement | null>;
+  videoInputRef: RefObject<HTMLInputElement | null>;
+  otherInputRef: RefObject<HTMLInputElement | null>;
+  pendingAttachments: PendingAttachment[];
+  setPendingAttachments: Dispatch<SetStateAction<PendingAttachment[]>>;
+  pendingImages: ImageAttachment[];
+  setPendingImages: Dispatch<SetStateAction<ImageAttachment[]>>;
+  input: string;
+  setInput: Dispatch<SetStateAction<string>>;
+  imageProcessing: number;
+  addImages: (files: FileList | null, selectedFromImagePicker?: boolean) => Promise<void>;
+  addExtractedFiles: (files: FileList | File[] | null, kind: "document" | "audio" | "other") => Promise<void>;
+  addVideoFiles: (files: FileList | null) => Promise<void>;
+  addTextFiles: (files: FileList | null) => Promise<void>;
+  stopGeneration: () => void;
+  send: (event?: FormEvent<HTMLFormElement>, suggestedText?: string) => Promise<void>;
+  startNewChat: () => void;
+  attachMenuRef: RefObject<HTMLDivElement | null>;
+  attachMenuOpen: boolean;
+  setAttachMenuOpen: Dispatch<SetStateAction<boolean>>;
+  latestAssistantIndex: number;
+  latestUserIndex: number;
+};
