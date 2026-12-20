@@ -125,18 +125,18 @@ export default function Home() {
   }, []);
   useEffect(() => { const saved = conversations.filter((item) => item.messages.some((message) => message.role === "user")); localStorage.setItem("zodi-conversations-v2", JSON.stringify(saved)); }, [conversations]);
   useEffect(() => {
-    const uid = accountUser?.uid;
+    const user = accountUser;
     cloudUidRef.current = null;
     cloudSavedRef.current = new Map();
     setCloudStatus("");
-    if (!uid) return;
+    if (!user) return;
     let cancelled = false;
     setCloudStatus("loading");
     // Restore the conversations saved on the Google account, then keep local edits newer than the cloud copy.
-    void loadCloudConversations(uid).then((remote) => {
+    void user.getIdToken().then((idToken) => loadCloudConversations(idToken)).then((remote) => {
       if (cancelled) return;
       for (const item of remote) cloudSavedRef.current.set(item.id, item.updatedAt);
-      cloudUidRef.current = uid;
+      cloudUidRef.current = user.uid;
       setConversations((local) => mergeConversations(local, remote));
       setCloudStatus("saved");
     }).catch(() => {
@@ -145,8 +145,8 @@ export default function Home() {
     return () => { cancelled = true; };
   }, [accountUser]);
   useEffect(() => {
-    const uid = accountUser?.uid;
-    if (!uid || cloudUidRef.current !== uid) return;
+    const user = accountUser;
+    if (!user || cloudUidRef.current !== user.uid) return;
     const pending = conversations.filter((item) => item.messages.some((message) => message.role === "user") && cloudSavedRef.current.get(item.id) !== item.updatedAt);
     if (!pending.length) return;
     let cancelled = false;
@@ -155,13 +155,14 @@ export default function Home() {
       setCloudStatus("saving");
       void (async () => {
         try {
+          const idToken = await user.getIdToken();
           for (const item of pending) {
-            await saveCloudConversation(uid, item);
+            await saveCloudConversation(idToken, item);
             cloudSavedRef.current.set(item.id, item.updatedAt);
           }
-          if (cloudUidRef.current === uid) setCloudStatus("saved");
+          if (cloudUidRef.current === user.uid) setCloudStatus("saved");
         } catch {
-          if (cloudUidRef.current === uid) setCloudStatus("error");
+          if (cloudUidRef.current === user.uid) setCloudStatus("error");
         }
       })();
     }, 1500);
@@ -261,10 +262,9 @@ export default function Home() {
       setPendingAttachments((items) => { items.forEach((item) => { if (item.previewUrl.startsWith("blob:")) URL.revokeObjectURL(item.previewUrl); }); return []; });
     }
     setRevealedDeleteId(null);
-    const uid = accountUser?.uid;
-    if (uid && cloudUidRef.current === uid) {
+    if (accountUser && cloudUidRef.current === accountUser.uid) {
       cloudSavedRef.current.delete(id);
-      deleteCloudConversation(uid, id).catch(() => setCloudStatus("error"));
+      void accountUser.getIdToken().then((idToken) => deleteCloudConversation(idToken, id)).catch(() => setCloudStatus("error"));
     }
   }
 
