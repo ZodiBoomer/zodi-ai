@@ -1,13 +1,11 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.Storage.Streams;
+using Microsoft.Web.WebView2.Core;
 using Windows.System;
 
 namespace ZodiAI;
@@ -18,8 +16,8 @@ public sealed partial class MainWindow : Window
     private const string AppHost = "zodi-ai-core.vercel.app";
     private const string LegacyStore = "zodi-conversations-v2";
     private readonly string legacyFile = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "zodi-ai",
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "ZodiAI",
         "conversations.json");
     private bool migrationAttempted;
 
@@ -27,78 +25,88 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Title = "ZODIX";
-        AppWindow.Resize(new Windows.Graphics.SizeInt32 { Width = 1180, Height = 780 });
-        webView.CoreWebView2Initialized += WebView_CoreWebView2Initialized;
+        AppWebView.Loaded += MainWindow_Loaded;
     }
 
-    private async void WebView_CoreWebView2Initialized(WebView2 sender, CoreWebView2InitializedEventArgs args)
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        if (args.Exception is not null) return;
-        var settings = webView.CoreWebView2.Settings;
-        settings.AreDevToolsEnabled = false;
-        settings.IsStatusBarEnabled = false;
-        settings.IsPasswordAutosaveEnabled = false;
-        webView.CoreWebView2.NewWindowRequested += CoreWebView2_NewWindowRequested;
-        webView.CoreWebView2.NavigationStarting += CoreWebView2_NavigationStarting;
-        webView.CoreWebView2.NavigationCompleted += CoreWebView2_NavigationCompleted;
-        webView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
-        await webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("""
-            (() => {
-              if (window.__zodiNativeBridgeInstalled) return;
-              window.__zodiNativeBridgeInstalled = true;
-              window.ZodiNative = window.ZodiNative || { signInWithGoogle: requestId => window.chrome.webview.postMessage(JSON.stringify({ type: "googleSignIn", requestId })) };
-              try { window.dispatchEvent(new Event("zodix-native-ready")); } catch (_) {}
-              const send = payload => window.chrome.webview.postMessage(JSON.stringify(payload));
-              if (!navigator.share) {
-                Object.defineProperty(navigator, "share", {
-                  configurable: true,
-                  value: async (data = {}) => send({
-                    type: "share",
-                    text: [data.title, data.text, data.url].filter(Boolean).join("\n")
-                  })
-                });
-              }
-              try {
-                Object.defineProperty(navigator, "clipboard", {
-                  configurable: true,
-                  value: { writeText: async text => send({ type: "copy", text: String(text) }) }
-                });
-              } catch (_) {}
-            })();
-            """);
-        webView.CoreWebView2.Navigate(AppUrl);
-        _ = CheckForUpdatesOnStartupAsync();
+        try
+        {
+            await AppWebView.EnsureCoreWebView2Async();
+            var core = AppWebView.CoreWebView2;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.NavigationStarting += Core_NavigationStarting;
+            core.NewWindowRequested += Core_NewWindowRequested;
+            core.WebMessageReceived += Core_WebMessageReceived;
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.ZodiNative = window.ZodiNative || { signInWithGoogle: (requestId) => window.chrome.webview.postMessage({ type: 'googleSignIn', requestId }) }; window.dispatchEvent(new Event('zodix-native-ready'));");
+            AppWebView.NavigationCompleted += AppWebView_NavigationCompleted;
+            AppWebView.Source = new Uri(AppUrl);
+            _ = CheckForUpdatesOnStartupAsync();
+        }
+        catch
+        {
+            FallbackText.Visibility = Visibility.Visible;
+        }
     }
 
-    private void CoreWebView2_NavigationStarting(Microsoft.Web.WebView2.Core.CoreWebView2 sender, Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs args)
+    private void Core_NavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri)) return;
+        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri)) { e.Cancel = true; return; }
         if (uri.Scheme == Uri.UriSchemeHttps && string.Equals(uri.Host, AppHost, StringComparison.OrdinalIgnoreCase)) return;
-        args.Cancel = true;
-        OpenExternal(uri);
+        e.Cancel = true;
+        _ = OpenExternalAsync(uri);
     }
 
-    private void CoreWebView2_NewWindowRequested(Microsoft.Web.WebView2.Core.CoreWebView2 sender, Microsoft.Web.WebView2.Core.CoreWebView2NewWindowRequestedEventArgs args)
+    private async void Core_WebMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        args.Handled = true;
-        if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri)) OpenExternal(uri);
-    }
-
-    private static void OpenExternal(Uri uri)
-    {
-        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeMailto && uri.Scheme != "tel") return;
-        try { _ = Windows.System.Launcher.LaunchUriAsync(uri); }
+        try
+        {
+            using var message = JsonDocument.Parse(e.WebMessageAsJson);
+            if (!message.RootElement.TryGetProperty("type", out var type)) return;
+            if (type.GetString() == "checkUpdates")
+            {
+                _ = CheckForUpdatesOnStartupAsync(manual: true);
+                return;
+            }
+            if (type.GetString() == "googleSignIn")
+            {
+                var requestId = message.RootElement.TryGetProperty("requestId", out var id) ? id.GetString() : null;
+                if (string.IsNullOrWhiteSpace(requestId)) return;
+                try
+                {
+                    var token = await GoogleDesktopOAuth.SignInAsync();
+                    await AppWebView.CoreWebView2.ExecuteScriptAsync($"window.__zodixGoogleSignInResult({JsonSerializer.Serialize(requestId)}, {JsonSerializer.Serialize(token)}, null);");
+                }
+                catch (Exception ex)
+                {
+                    await AppWebView.CoreWebView2.ExecuteScriptAsync($"window.__zodixGoogleSignInResult({JsonSerializer.Serialize(requestId)}, null, {JsonSerializer.Serialize(ex.Message)});");
+                }
+            }
+        }
         catch { }
     }
 
-    private async void CoreWebView2_NavigationCompleted(Microsoft.Web.WebView2.Core.CoreWebView2 sender, Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs args)
+    private void Core_NewWindowRequested(CoreWebView2 sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        if (!args.IsSuccess) return;
-        if (!migrationAttempted)
+        e.Handled = true;
+        if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri)) _ = OpenExternalAsync(uri);
+    }
+
+    private static async Task OpenExternalAsync(Uri uri)
+    {
+        if (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeMailto || uri.Scheme == "tel")
         {
-            migrationAttempted = true;
-            await MigrateLegacyConversationsAsync();
+            try { await Launcher.LaunchUriAsync(uri); } catch { }
         }
+    }
+
+    private async void AppWebView_NavigationCompleted(WebView2 sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (!e.IsSuccess || migrationAttempted) return;
+        migrationAttempted = true;
+        await MigrateLegacyConversationsAsync();
     }
 
     private async Task MigrateLegacyConversationsAsync()
@@ -114,9 +122,9 @@ public sealed partial class MainWindow : Window
                 (() => {
                   const key = "{{LegacyStore}}";
                   try {
-                    const old = JSON.parse({{rawLiteral}});
+                    let old = JSON.parse({{rawLiteral}});
                     const normalized = (Array.isArray(old) ? old : []).map((c, i) => ({
-                      id: c.id || c.Id || ("win-" + i),
+                      id: c.id || c.Id || ("windows-" + i),
                       title: c.title || c.Title || "Conversation importée",
                       updatedAt: c.updatedAt || c.UpdatedAt || Date.now(),
                       messages: (c.messages || c.Messages || []).map(m => ({
@@ -139,53 +147,9 @@ public sealed partial class MainWindow : Window
                   } catch (_) {}
                 })();
                 """;
-            await webView.CoreWebView2.ExecuteScriptAsync(script);
+            await AppWebView.CoreWebView2.ExecuteScriptAsync(script);
         }
-        catch { }
-    }
-
-    private async void CoreWebView2_WebMessageReceived(Microsoft.Web.WebView2.Core.CoreWebView2 sender, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs args)
-    {
-        string body;
-        try { body = args.TryGetWebMessageAsString(); } catch { return; }
-        if (string.IsNullOrWhiteSpace(body)) return;
-        try
-        {
-            using var message = JsonDocument.Parse(body);
-            var root = message.RootElement;
-            var type = root.TryGetProperty("type", out var typeValue) ? typeValue.GetString() : null;
-            if (type == "googleSignIn")
-            {
-                var requestId = root.TryGetProperty("requestId", out var requestIdValue) ? requestIdValue.GetString() : null;
-                if (string.IsNullOrWhiteSpace(requestId)) return;
-                _ = CompleteGoogleSignInAsync(requestId);
-                return;
-            }
-            if (type == "checkUpdates")
-            {
-                _ = CheckForUpdatesOnStartupAsync(manual: true);
-                return;
-            }
-            var text = root.TryGetProperty("text", out var textValue) ? textValue.GetString() : null;
-            if (type is not ("copy" or "share") || string.IsNullOrEmpty(text)) return;
-            var data = new DataPackage();
-            data.SetText(text);
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-        }
-        catch { }
-    }
-
-    private async Task CompleteGoogleSignInAsync(string requestId)
-    {
-        try
-        {
-            var token = await GoogleDesktopOAuth.SignInAsync();
-            await webView.CoreWebView2.ExecuteScriptAsync($"window.__zodixGoogleSignInResult({JsonSerializer.Serialize(requestId)}, {JsonSerializer.Serialize(token)}, null);");
-        }
-        catch (Exception ex)
-        {
-            await webView.CoreWebView2.ExecuteScriptAsync($"window.__zodixGoogleSignInResult({JsonSerializer.Serialize(requestId)}, null, {JsonSerializer.Serialize(ex.Message)});");
-        }
+        catch { /* The original local history file is intentionally left untouched. */ }
     }
 
     private async Task CheckForUpdatesOnStartupAsync(bool manual = false)
@@ -193,50 +157,48 @@ public sealed partial class MainWindow : Window
         await Task.Delay(1800);
         try
         {
-            var packagePath = await AppUpdater.CheckAndInstallAsync();
-            if (packagePath == "NO_UPDATE")
+            var installerPath = await AppUpdater.CheckAndInstallAsync();
+            if (installerPath == "NO_UPDATE")
             {
                 if (manual)
-                    await ShowMessageAsync("ZODIX est à jour", "Aucune nouvelle version n'est disponible.");
+                {
+                    var currentDialog = new ContentDialog
+                    {
+                        XamlRoot = AppWebView.XamlRoot,
+                        Title = "ZODIX est à jour",
+                        Content = "Aucune nouvelle version n'est disponible.",
+                        CloseButtonText = "Fermer"
+                    };
+                    await currentDialog.ShowAsync();
+                }
                 return;
             }
 
             var dialog = new ContentDialog
             {
-                XamlRoot = Content.XamlRoot,
+                XamlRoot = AppWebView.XamlRoot,
                 Title = "Mise à jour ZODIX disponible",
-                Content = "Une nouvelle version de ZODIX est prête. Veux-tu l'installer maintenant ?",
+                Content = "Une nouvelle version de ZODIX est prête. Veux-tu l'installer maintenant ? ZODIX se fermera pendant l'installation.",
                 PrimaryButtonText = "Installer",
                 CloseButtonText = "Plus tard",
                 DefaultButton = ContentDialogButton.Primary
             };
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                var startInfo = new ProcessStartInfo(packagePath)
-                {
-                    UseShellExecute = true
-                };
-                if (packagePath.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
-                    startInfo.Arguments = "/passive";
-                Process.Start(startInfo);
+                Process.Start(new ProcessStartInfo(installerPath) { UseShellExecute = true });
                 Application.Current.Exit();
             }
         }
         catch (Exception ex)
         {
-            await ShowMessageAsync("Vérification des mises à jour impossible", ex.Message);
+            var dialog = new ContentDialog
+            {
+                XamlRoot = AppWebView.XamlRoot,
+                Title = "Vérification des mises à jour impossible",
+                Content = ex.Message,
+                CloseButtonText = "Fermer"
+            };
+            await dialog.ShowAsync();
         }
-    }
-
-    private async Task ShowMessageAsync(string title, string message)
-    {
-        var dialog = new ContentDialog
-        {
-            XamlRoot = Content.XamlRoot,
-            Title = title,
-            Content = message,
-            CloseButtonText = "Fermer"
-        };
-        await dialog.ShowAsync();
     }
 }
