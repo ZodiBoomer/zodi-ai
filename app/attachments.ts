@@ -118,7 +118,8 @@ export function createAttachmentActions(context: AttachmentActionsContext) {
       const response = await fetch("/api/files/extract", { method: "POST", body: form });
       const data = await response.json() as { ok?: boolean; name?: string; kind?: string; text?: string; truncated?: boolean; error?: string };
       if (!response.ok || !data.ok || !data.text) throw new Error(data.error || "Lecture du fichier impossible.");
-      return `[Contenu extrait de ${displayName} — ${data.kind || kind}]\n${data.text}${data.truncated ? "\n[Contenu tronqué pour respecter la limite de lecture.]" : ""}`;
+      return `[Contenu extrait de ${displayName} — ${data.kind || kind}]
+${data.text}${data.truncated ? "\n[Contenu tronqué pour respecter la limite de lecture.]" : ""}`;
     };
 
     for (const file of selected) {
@@ -282,7 +283,8 @@ export function createAttachmentActions(context: AttachmentActionsContext) {
                   const response = await fetch("/api/files/extract", { method: "POST", body: form });
                   const data = await response.json() as { ok?: boolean; text?: string; error?: string };
                   if (!response.ok || !data.ok || !data.text) throw new Error(data.error || "Transcription audio vidéo impossible.");
-                  videoNotes.push(`[Transcription audio de ${file.name}${video.duration > 180 ? " — premières 3 minutes seulement" : ""}]\n${data.text}`);
+                  videoNotes.push(`[Transcription audio de ${file.name}${video.duration > 180 ? " — premières 3 minutes seulement" : ""}]
+${data.text}`);
                 }
               } else {
                 video.pause();
