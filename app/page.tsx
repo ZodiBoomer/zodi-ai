@@ -7,6 +7,7 @@ import { ChatView } from "./chat-ui";
 import { attachmentUrl, createAttachmentActions, type Conversation, type ImageAttachment, type Message, type PendingAttachment } from "./attachments";
 import { describeAuthError, type ZodiNativeBridge } from "./auth-errors";
 import { createGoogleAccountHandler } from "./google-account";
+import { deleteCloudConversation, loadCloudConversations, mergeConversations, saveCloudConversation, type CloudStatus } from "./cloud-backup";
 import { checkForUpdatesImpl } from "./updater";
 import { createChatActions } from "./chat-actions";
 
@@ -50,6 +51,9 @@ export default function Home() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const [accountNotice, setAccountNotice] = useState("");
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus | "">("");
+  const cloudUidRef = useRef<string | null>(null);
+  const cloudSavedRef = useRef(new Map<string, number>());
   const [nativeAuthAvailable, setNativeAuthAvailable] = useState<boolean | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const checkingUpdateRef = useRef(false);
@@ -120,6 +124,49 @@ export default function Home() {
     setConversations(initial); setActiveId(initial[0].id);
   }, []);
   useEffect(() => { const saved = conversations.filter((item) => item.messages.some((message) => message.role === "user")); localStorage.setItem("zodi-conversations-v2", JSON.stringify(saved)); }, [conversations]);
+  useEffect(() => {
+    const uid = accountUser?.uid;
+    cloudUidRef.current = null;
+    cloudSavedRef.current = new Map();
+    setCloudStatus("");
+    if (!uid) return;
+    let cancelled = false;
+    setCloudStatus("loading");
+    // Restore the conversations saved on the Google account, then keep local edits newer than the cloud copy.
+    void loadCloudConversations(uid).then((remote) => {
+      if (cancelled) return;
+      for (const item of remote) cloudSavedRef.current.set(item.id, item.updatedAt);
+      cloudUidRef.current = uid;
+      setConversations((local) => mergeConversations(local, remote));
+      setCloudStatus("saved");
+    }).catch(() => {
+      if (!cancelled) setCloudStatus("error");
+    });
+    return () => { cancelled = true; };
+  }, [accountUser]);
+  useEffect(() => {
+    const uid = accountUser?.uid;
+    if (!uid || cloudUidRef.current !== uid) return;
+    const pending = conversations.filter((item) => item.messages.some((message) => message.role === "user") && cloudSavedRef.current.get(item.id) !== item.updatedAt);
+    if (!pending.length) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setCloudStatus("saving");
+      void (async () => {
+        try {
+          for (const item of pending) {
+            await saveCloudConversation(uid, item);
+            cloudSavedRef.current.set(item.id, item.updatedAt);
+          }
+          if (cloudUidRef.current === uid) setCloudStatus("saved");
+        } catch {
+          if (cloudUidRef.current === uid) setCloudStatus("error");
+        }
+      })();
+    }, 1500);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [conversations, accountUser]);
   useEffect(() => {
     if (!attachMenuOpen) return;
     const close = (event: PointerEvent) => {
@@ -214,6 +261,11 @@ export default function Home() {
       setPendingAttachments((items) => { items.forEach((item) => { if (item.previewUrl.startsWith("blob:")) URL.revokeObjectURL(item.previewUrl); }); return []; });
     }
     setRevealedDeleteId(null);
+    const uid = accountUser?.uid;
+    if (uid && cloudUidRef.current === uid) {
+      cloudSavedRef.current.delete(id);
+      deleteCloudConversation(uid, id).catch(() => setCloudStatus("error"));
+    }
   }
 
   const { addImages, addExtractedFiles, addVideoFiles, addTextFiles } = createAttachmentActions({
@@ -262,9 +314,77 @@ export default function Home() {
   }
 
   if (!accountUser) {
-    return <main className="zodix-auth-screen"><div className="zodix-auth-card"><div className="zodix-auth-logo">Z</div><h1>Bienvenue sur ZODIX</h1><p>Connecte-toi avec ton compte Google pour accéder à ton espace ZODIX.</p><button className="zodix-google-login" type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy || nativeAuthAvailable === null}><span className="google-mark">G</span>{accountBusy ? "Connexion en cours…" : nativeAuthAvailable === null ? "Préparation de la connexion…" : "Continuer avec Google"}</button>{accountNotice && <p className="zodix-auth-error" role="alert">{accountNotice}</p>}<small>Ton compte Google sert uniquement à te connecter à ZODIX. OpenRouter reste indépendant.</small></div></main>;
+    return <main className="zodix-auth-screen"><div className="zodix-auth-card"><div className="zodix-auth-logo">Z</div><h1>Bienvenue sur ZODIX</h1><p>Connecte-toi avec ton compte Google pour accéder à ton espace ZODIX.</p><button className="zodix-google-login" type="button" onClick={() => void handleGoogleAccount()} disabled={accountBusy || nativeAuthAvailable === null}><span className="google-mark">G</span>{accountBusy ? "Connexion en cours…" : nativeAuthAvailable === null ? "Préparation de la connexion…" : "Continuer avec Google"}</button>{accountNotice && <p className="zodix-auth-error" role="alert">{accountNotice}</p>}<small>Ton compte Google sert à te connecter et à sauvegarder tes conversations. OpenRouter reste indépendant.</small></div></main>;
   }
   return (
-    <ChatView sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} touchStartRef={touchStartRef} historyQuery={historyQuery} setHistoryQuery={setHistoryQuery} visibleConversations={visibleConversations} revealedDeleteId={revealedDeleteId} setRevealedDeleteId={setRevealedDeleteId} conversationTouchRef={conversationTouchRef} activeId={activeId} setActiveId={setActiveId} deleteConversation={deleteConversation} busy={busy} active={active} ready={ready} status={status} statusTone={statusTone} accountMenuRef={accountMenuRef} accountMenuOpen={accountMenuOpen} setAccountMenuOpen={setAccountMenuOpen} accountBusy={accountBusy} handleGoogleAccount={handleGoogleAccount} accountUser={accountUser} renameActiveChat={renameActiveChat} checkForUpdates={checkForUpdates} checkingUpdate={checkingUpdate} updateStatus={updateStatus} accountNotice={accountNotice} messages={messages} activityAnchorIndex={activityAnchorIndex} activitySteps={activitySteps} activityOpen={activityOpen} setActivityOpen={setActivityOpen} openUserMessageMenu={openUserMessageMenu} userMessageMenu={userMessageMenu} setUserMessageMenu={setUserMessageMenu} longPressTimerRef={longPressTimerRef} editUserMessage={editUserMessage} copyMessage={copyMessage} regenerate={regenerate} shareMessage={shareMessage} chatEndRef={chatEndRef} imageInputRef={imageInputRef} cameraInputRef={cameraInputRef} fileInputRef={fileInputRef} audioInputRef={audioInputRef} videoInputRef={videoInputRef} otherInputRef={otherInputRef} pendingAttachments={pendingAttachments} setPendingAttachments={setPendingAttachments} pendingImages={pendingImages} setPendingImages={setPendingImages} input={input} setInput={setInput} imageProcessing={imageProcessing} addImages={addImages} addExtractedFiles={addExtractedFiles} addVideoFiles={addVideoFiles} addTextFiles={addTextFiles} stopGeneration={stopGeneration} send={send} startNewChat={startNewChat} attachMenuRef={attachMenuRef} attachMenuOpen={attachMenuOpen} setAttachMenuOpen={setAttachMenuOpen} latestAssistantIndex={latestAssistantIndex} latestUserIndex={latestUserIndex} />
+    <ChatView
+      sidebarOpen={sidebarOpen}
+      setSidebarOpen={setSidebarOpen}
+      touchStartRef={touchStartRef}
+      historyQuery={historyQuery}
+      setHistoryQuery={setHistoryQuery}
+      visibleConversations={visibleConversations}
+      revealedDeleteId={revealedDeleteId}
+      setRevealedDeleteId={setRevealedDeleteId}
+      conversationTouchRef={conversationTouchRef}
+      activeId={activeId}
+      setActiveId={setActiveId}
+      deleteConversation={deleteConversation}
+      busy={busy}
+      active={active}
+      ready={ready}
+      status={status}
+      statusTone={statusTone}
+      accountMenuRef={accountMenuRef}
+      accountMenuOpen={accountMenuOpen}
+      setAccountMenuOpen={setAccountMenuOpen}
+      accountBusy={accountBusy}
+      handleGoogleAccount={handleGoogleAccount}
+      accountUser={accountUser}
+      renameActiveChat={renameActiveChat}
+      checkForUpdates={checkForUpdates}
+      checkingUpdate={checkingUpdate}
+      updateStatus={updateStatus}
+      accountNotice={accountNotice}
+      cloudStatus={cloudStatus}
+      messages={messages}
+      activityAnchorIndex={activityAnchorIndex}
+      activitySteps={activitySteps}
+      activityOpen={activityOpen}
+      setActivityOpen={setActivityOpen}
+      openUserMessageMenu={openUserMessageMenu}
+      userMessageMenu={userMessageMenu}
+      setUserMessageMenu={setUserMessageMenu}
+      longPressTimerRef={longPressTimerRef}
+      editUserMessage={editUserMessage}
+      copyMessage={copyMessage}
+      regenerate={regenerate}
+      shareMessage={shareMessage}
+      chatEndRef={chatEndRef}
+      imageInputRef={imageInputRef}
+      cameraInputRef={cameraInputRef}
+      fileInputRef={fileInputRef}
+      audioInputRef={audioInputRef}
+      videoInputRef={videoInputRef}
+      otherInputRef={otherInputRef}
+      pendingAttachments={pendingAttachments}
+      setPendingAttachments={setPendingAttachments}
+      pendingImages={pendingImages}
+      setPendingImages={setPendingImages}
+      input={input}
+      setInput={setInput}
+      imageProcessing={imageProcessing}
+      addImages={addImages}
+      addExtractedFiles={addExtractedFiles}
+      addVideoFiles={addVideoFiles}
+      addTextFiles={addTextFiles}
+      stopGeneration={stopGeneration}
+      send={send}
+      startNewChat={startNewChat}
+      attachMenuRef={attachMenuRef}
+      attachMenuOpen={attachMenuOpen}
+      setAttachMenuOpen={setAttachMenuOpen}
+      latestAssistantIndex={latestAssistantIndex}
+      latestUserIndex={latestUserIndex} />
   );
 }
