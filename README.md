@@ -54,6 +54,7 @@ Pour le développement local, placer les clés dans `.env.local`, qui ne doit ja
 - Le navigateur envoie le jeton Firebase du compte Google à `/api/backup` (`GET`, `POST`, `DELETE`).
 - Le serveur vérifie ce jeton auprès de Firebase, puis stocke chaque conversation dans un blob privé Vercel (`backups/<uid>/<conversation>.json`). Seul le titulaire du compte Google peut lire ou modifier ses sauvegardes.
 - Aucune base Firestore n'est nécessaire.
+- Aucune conversation n'est enregistrée dans le stockage local du navigateur : chaque compte Google affiche uniquement ses propres conversations.
 - Une conversation dépassant 900 000 caractères n'est pas sauvegardée.
 - L'indicateur du menu compte affiche « Sauvegarde Google : à jour / en cours… / indisponible ».
 

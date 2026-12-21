@@ -53,6 +53,7 @@ export default function Home() {
   const [accountNotice, setAccountNotice] = useState("");
   const [cloudStatus, setCloudStatus] = useState<CloudStatus | "">("");
   const cloudUidRef = useRef<string | null>(null);
+  const cloudSessionUidRef = useRef<string | null>(null);
   const cloudSavedRef = useRef(new Map<string, number>());
   const [nativeAuthAvailable, setNativeAuthAvailable] = useState<boolean | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -118,21 +119,30 @@ export default function Home() {
   const statusTone = /échec|impossible|erreur|indisponible/i.test(status) ? "danger" : ready ? "success" : /vérification|recherche/i.test(status) ? "info" : "warning";
 
   useEffect(() => {
-    let stored: Conversation[] = [];
-    try { stored = JSON.parse(localStorage.getItem("zodi-conversations-v2") || "[]"); } catch {}
-    const initial = [createConversation(), ...stored];
+    const initial = [createConversation()];
     setConversations(initial); setActiveId(initial[0].id);
+    // Drop the old browser copy: conversations now live only on the Google account.
+    try { localStorage.removeItem("zodi-conversations-v2"); } catch {}
   }, []);
-  useEffect(() => { const saved = conversations.filter((item) => item.messages.some((message) => message.role === "user")); localStorage.setItem("zodi-conversations-v2", JSON.stringify(saved)); }, [conversations]);
   useEffect(() => {
     const user = accountUser;
+    const uid = user?.uid ?? null;
+    if (cloudSessionUidRef.current === uid) return;
+    cloudSessionUidRef.current = uid;
     cloudUidRef.current = null;
     cloudSavedRef.current = new Map();
     setCloudStatus("");
+    // Each Google account has its own list: clear the screen before loading that account.
+    const draft = createConversation();
+    setConversations([draft]);
+    setActiveId(draft.id);
+    setInput("");
+    setPendingImages([]);
+    setPendingAttachments((items) => { items.forEach((item) => { if (item.previewUrl.startsWith("blob:")) URL.revokeObjectURL(item.previewUrl); }); return []; });
     if (!user) return;
     let cancelled = false;
     setCloudStatus("loading");
-    // Restore the conversations saved on the Google account, then keep local edits newer than the cloud copy.
+    // Show only the conversations saved on this Google account.
     void user.getIdToken().then((idToken) => loadCloudConversations(idToken)).then((remote) => {
       if (cancelled) return;
       for (const item of remote) cloudSavedRef.current.set(item.id, item.updatedAt);
@@ -140,7 +150,9 @@ export default function Home() {
       setConversations((local) => mergeConversations(local, remote));
       setCloudStatus("saved");
     }).catch(() => {
-      if (!cancelled) setCloudStatus("error");
+      if (cancelled) return;
+      cloudUidRef.current = user.uid;
+      setCloudStatus("error");
     });
     return () => { cancelled = true; };
   }, [accountUser]);
@@ -251,7 +263,7 @@ export default function Home() {
   }
   function deleteConversation(id: string) {
     const target = conversations.find((item) => item.id === id);
-    if (!target || (busy && id === activeId) || !window.confirm("Supprimer cette conversation de cet appareil ?")) return;
+    if (!target || (busy && id === activeId) || !window.confirm("Supprimer cette conversation de ton compte Google ?")) return;
     const remaining = conversations.filter((item) => item.id !== id);
     const next = remaining.length ? remaining : [createConversation()];
     setConversations(next);
@@ -262,7 +274,7 @@ export default function Home() {
       setPendingAttachments((items) => { items.forEach((item) => { if (item.previewUrl.startsWith("blob:")) URL.revokeObjectURL(item.previewUrl); }); return []; });
     }
     setRevealedDeleteId(null);
-    if (accountUser && cloudUidRef.current === accountUser.uid) {
+    if (accountUser) {
       cloudSavedRef.current.delete(id);
       void accountUser.getIdToken().then((idToken) => deleteCloudConversation(idToken, id)).catch(() => setCloudStatus("error"));
     }
